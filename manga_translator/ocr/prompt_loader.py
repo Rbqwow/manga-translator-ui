@@ -5,10 +5,9 @@ from ..translators.prompt_loader import load_prompt_file
 from ..utils import BASE_PATH
 
 DEFAULT_AI_OCR_PROMPT = (
-    "You are an OCR engine for manga text regions. "
-    "Read the text in the image and return only the recognized text. "
-    "Preserve line breaks. Do not translate, summarize, explain, add markdown, "
-    "or add surrounding quotes. If no text is visible, return an empty string."
+    "Transcribe all visible text in this manga image and return only the recognized text, "
+    "preserving line breaks. Do not translate, summarize, explain, add markdown, or add quotes. "
+    "If no text is visible, return an empty string."
 )
 
 DEFAULT_AI_OCR_PROMPT_PATH = os.path.join("dict", "ai_ocr_prompt.yaml").replace("\\", "/")

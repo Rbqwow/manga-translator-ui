@@ -168,11 +168,7 @@ class BaseAPIRenderer:
         lines.extend(
             [
                 "",
-                "Rules:",
-                "- Match each translated line to the corresponding bubble on the image using the original text as reference.",
-                "- Render every provided translation, including sound effects and onomatopoeia.",
-                "- Keep the page layout and artwork intact.",
-                "- Return only the fully rendered image.",
+                "Apply every entry above using its original text and direction, without adding extra text.",
             ]
         )
         return "\n".join(lines)

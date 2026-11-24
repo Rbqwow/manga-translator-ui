@@ -7,10 +7,9 @@ from ..translators.prompt_loader import load_prompt_file
 from ..utils import BASE_PATH
 
 DEFAULT_AI_COLORIZER_PROMPT = (
-    "You are a manga colorization engine. Colorize the provided manga page while preserving "
-    "the original composition, character identities, panel structure, line art, shading, and "
-    "readability of all existing details. Keep the page content unchanged except for adding "
-    "natural, coherent color. Return only the final colorized image."
+    "Colorize the provided manga page with natural, coherent colors while preserving the exact "
+    "composition, panel layout, character identities, line art, shading, and text legibility. "
+    "Do not alter page content beyond coloring. Return only the colorized image."
 )
 
 DEFAULT_AI_COLORIZER_PROMPT_PATH = os.path.join("dict", "ai_colorizer_prompt.yaml").replace("\\", "/")
@@ -169,6 +168,7 @@ def build_ai_colorizer_prompt_payload(
     path: Optional[str],
     *,
     image_path: Optional[str] = None,
+    include_reference_guidance: bool = True,
 ) -> dict[str, Any]:
     resolved_prompt_path = resolve_ai_colorizer_prompt_path(path)
     template = load_ai_colorizer_prompt_template(path)
@@ -199,14 +199,13 @@ def build_ai_colorizer_prompt_payload(
     sections = [prompt_text]
     if rules:
         sections.append("Colorization rules:\n" + "\n".join(f"- {rule}" for rule in rules))
-    if reference_images:
+    if include_reference_guidance and reference_images:
         ref_lines = []
         for idx, ref in enumerate(reference_images, start=1):
             label = ref.description or os.path.basename(ref.path) or ref.path
             ref_lines.append(f"{idx}. {label}")
         sections.append(
-            "Reference images are attached separately. Use them only for palette, character consistency, materials, and lighting. "
-            "Do not copy their composition or redraw the page.\n"
+            "Reference images (for palette, character colors, materials, and lighting only; do not alter composition):\n"
             + "\n".join(ref_lines)
         )
 

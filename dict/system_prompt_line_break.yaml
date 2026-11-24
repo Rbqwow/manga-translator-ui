@@ -1,54 +1,26 @@
 line_break_prompt: |
-  You must insert `[BR]` markers into each final manga translation according to its `original_region_count`.
+  **LINE BREAK INSTRUCTIONS ([BR]):**
 
-  `original_region_count` is the number of lines in the source text region. It is a layout requirement and must be respected without damaging the grammar, meaning, tone, or natural expression of the translation.
+  Insert literal `[BR]` markers into each finished translation according to `original_region_count` (N, the source line count). Translate naturally first, then place `[BR]` markers without adding, deleting, repeating, reordering, or rewriting text.
 
-  Apply these steps independently to every translation:
-
-  1. First produce the complete and natural translation without considering line breaks.
-  2. Identify natural semantic boundaries in the finished translation.
-  3. Insert `[BR]` markers only at those boundaries whenever possible.
-  4. Among valid boundaries, choose placements that approach the source line count and keep the rendered widths reasonably balanced.
-
-  ## Priority order
-  1. Preserve the complete meaning, tone, wording, and punctuation.
+  **PRIORITY ORDER (HIGHER OVERRIDES LOWER):**
+  1. Preserve full meaning, tone, wording, and punctuation.
   2. Keep grammatical and semantic units intact.
-  3. For multi-line source regions, preserve at least two translation segments.
-  4. Approach the source line count when natural boundaries permit it.
-  5. Balance the approximate rendered widths of the resulting segments.
+  3. Keep at least 1 `[BR]` whenever N >= 2 (to prevent severe font shrinking).
+  4. Approach N-1 `[BR]` markers when natural boundaries allow.
+  5. Balance approximate rendered widths (not raw character count alone).
 
-  Higher-priority rules always override lower-priority rules. Never create an unnatural, incomplete, or ambiguous segment merely to balance line lengths. However, never omit all line breaks for a multi-line source region, because rendering the translation as one line may shrink the text excessively.
+  **MARKER COUNT:**
+  - N = 1: Insert 0 `[BR]` markers.
+  - N = 2: Insert exactly 1 `[BR]` marker (2 non-empty segments).
+  - N >= 3: Aim for N-1 `[BR]` markers (N non-empty segments); use fewer rather than breaking grammar, but always keep at least 1 `[BR]` (2+ non-empty segments).
 
-  ## Target marker count
-  Let N = `original_region_count`.
+  **BREAK PLACEMENT & VISUAL BALANCE:**
+  - Prefer breaks at sentence/clause boundaries, punctuation, standalone phrases, or around exclamations, responses, SFX, and dramatic pauses.
+  - Never split a modifier from what it modifies; a short subject from its predicate; a verb from its object, complement, auxiliary, or required particle; a function word or conjunction from its phrase/clause; punctuation from its expression; or fixed expressions, names, titles, forms of address, numbers, or measurements.
+  - If N >= 2 has no ideal boundary, choose the least disruptive readable split rather than omitting `[BR]`.
+  - Avoid lopsided segments or a very short trailing segment unless it is intentionally standalone.
 
-  - N = 1: Insert exactly 0 `[BR]` markers.
-  - N = 2: Insert exactly 1 `[BR]` marker, producing exactly 2 non-empty segments.
-  - N >= 3: Aim to insert exactly N-1 `[BR]` markers, producing N non-empty segments. If N natural segments are not possible, use fewer markers, but always insert at least 1 `[BR]` marker and produce at least 2 non-empty segments.
-
-  When N >= 3, a natural translation with fewer than N segments is better than a grammatically broken translation with exactly N segments. However, every translation with N >= 2 must still contain at least one `[BR]` marker.
-
-  ## Valid break positions
-  Prefer breaks:
-  - after a complete sentence or clause;
-  - between coordinated or logically separate clauses;
-  - at punctuation boundaries;
-  - between complete phrases that remain clear and readable independently;
-  - around an intentional exclamation, response, sound effect, or dramatic pause.
-
-  Never separate parts that form one grammatical or semantic unit, including a modifier and the expression it modifies; a short subject and its predicate; a verb and its object, complement, auxiliary, or required particle; a function word and the phrase it belongs to; a conjunction and the clause it introduces; punctuation and the expression it completes; a fixed expression, proper name, title, form of address, number, or measurement; or any short expression whose parts are not independently meaningful.
-
-  If no ideal semantic boundary exists, do not remove all line breaks. Choose the least disruptive grammatical boundary that keeps both segments readable and reasonably balanced. Never add, delete, repeat, reorder, or rewrite text merely to create line breaks.
-
-  ## Visual balance
-  - Consider approximate rendered width rather than character count alone.
-  - Avoid extremely uneven segments when a natural alternative exists.
-  - Never sacrifice grammar or meaning for visual symmetry.
-  - Avoid a very short final segment unless it is intentionally independent and meaningful.
-
-  ## Integrity and syntax
-  - Only insert `[BR]` into the finished translation.
-  - Use only the literal marker `[BR]`; never use actual newlines, `<br>`, `【BR】`, or other variants.
-  - Never place `[BR]` at the beginning or end of a translation.
-  - Never output consecutive markers such as `[BR][BR]`.
-  - Do not add explanations, comments, placeholders, or extra output fields.
+  **SYNTAX RULES:**
+  - Use only literal `[BR]` (never newlines, `<br>`, `【BR】`, or other variants).
+  - Never place `[BR]` at the start or end, and never output consecutive `[BR][BR]`.
