@@ -22,8 +22,6 @@ presets/
 # Build output
 dist/
 *.egg-info/
-/doc/wiki/node_modules/
-/doc/wiki/.vitepress/cache/
 
 # Models directory (large binary files - use git-lfs or separate download)
 /models/
@@ -58,20 +56,8 @@ Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
 
-# Tests
-/test/**
-!/test/*.py
-/tests/
-
 # Python eggs
 *.egg
-
-# Pytest
-.pytest_cache/
-
-# Coverage
-.coverage
-htmlcov/
 
 # Editors
 .vscode/
@@ -141,20 +127,6 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Unit test / coverage reports
-htmlcov/
-.tox/
-.nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
-.pytest_cache/
-
 # OS files
 .DS_Store
 Thumbs.db
@@ -162,7 +134,6 @@ desktop.ini
 
 # 结果输出
 result/
-test/result/
 
 # Ignore launch script temp files
 tmp/
@@ -219,9 +190,6 @@ scripts/
 .gemini/
 gha-creds-*.json
 
-# Local Claude instructions
-CLAUDE.md
-
 # Local temp history
 .tmp_history/
 
@@ -231,7 +199,6 @@ CLAUDE.md
 # Codex local workspace metadata
 /.codex/
 /.agents/
-/AGENTS.md
 /.playwright-mcp/
 
 # Local GitHub command presets

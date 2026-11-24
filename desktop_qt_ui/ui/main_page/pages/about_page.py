@@ -299,8 +299,8 @@ def show_sponsor_dialog(self):
     qr_layout = QHBoxLayout()
     qr_layout.setSpacing(16)
     for title_key, image_path in (
-        ("WeChat Sponsor", "doc/images/mm_reward_qrcode_1765200960689.png"),
-        ("Alipay Sponsor", "doc/images/IMG_20251223_173711.jpg"),
+        ("WeChat Sponsor", "docs/images/mm_reward_qrcode_1765200960689.png"),
+        ("Alipay Sponsor", "docs/images/IMG_20251223_173711.jpg"),
     ):
         card = CardWidget(dialog)
         card_layout = QVBoxLayout(card)

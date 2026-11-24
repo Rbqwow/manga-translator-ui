@@ -2652,7 +2652,7 @@ class MangaTranslator:
             and last_task.done()
         ):
             # Outside any event-loop task and the owning task has finished: a
-            # summary, the CLI after asyncio.run(), or a test. Report that
+            # summary or the CLI after asyncio.run(). Report that
             # task's policy instead of inventing an empty one that hides its
             # collected skips. Requiring `done()` means a still-running
             # request cannot be handed another request's tally.

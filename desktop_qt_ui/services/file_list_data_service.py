@@ -552,7 +552,7 @@ def build_file_catalog_snapshot(
     generation: int = 0,
     cancel_event: Optional[threading.Event] = None,
 ) -> FileCatalogSnapshot:
-    """同步构建函数，供后台线程和小型确定性测试共同使用。"""
+    """同步构建函数，供后台线程与同步调用共同使用。"""
     return _CatalogBuilder(
         generation,
         sources,

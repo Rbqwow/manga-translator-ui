@@ -303,7 +303,7 @@ class EditorToolbar(CardWidget):
         # Popup 菜单必须以真正的顶层窗口作为 QWidget 父级。若把工具栏
         # （位于 FluentWindow 的 QStackedWidget 内）作为父级，Windows Qt
         # 会尝试激活该堆叠容器的 QWidgetWindow，并记录“must be a top
-        # level window”警告。工具栏脱离窗口单独测试时自身就是顶层控件，
+        # level window”警告。工具栏脱离窗口独立实例化时自身就是顶层控件，
         # 因此保留自身作为兜底父级。
         menu_parent = self.window()
         if menu_parent is None or not menu_parent.isWindow():

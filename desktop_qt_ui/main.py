@@ -383,11 +383,11 @@ def main():
     qInstallMessageHandler(qt_message_handler)
     
     if sys.platform == 'darwin':
-        icon_relative_path = os.path.join('doc', 'images', 'icon.icns')
+        icon_relative_path = os.path.join('docs', 'images', 'icon.icns')
     elif sys.platform == 'win32':
         icon_relative_path = os.path.join('desktop_qt_ui', 'ui', 'icons', 'icon.ico')
     else:
-        icon_relative_path = os.path.join('doc', 'images', 'icon.png')
+        icon_relative_path = os.path.join('docs', 'images', 'icon.png')
 
     # 单一图标源；Qt 应用图标和 Windows 窗口类图标都使用它。
     app_icon, icon_source = load_icon_from_resources([icon_relative_path])
@@ -399,13 +399,13 @@ def main():
 
     if sys.platform == 'darwin':
         native_macos_icon_path = next(
-            iter_existing_resource_paths([os.path.join('doc', 'images', 'icon.icns')]),
+            iter_existing_resource_paths([os.path.join('docs', 'images', 'icon.icns')]),
             None,
         )
         if native_macos_icon_path:
             _apply_macos_native_app_icon(native_macos_icon_path)
         else:
-            logging.warning("macOS native application icon not found: doc/images/icon.icns")
+            logging.warning("macOS native application icon not found: docs/images/icon.icns")
 
 
     # 2. 初始化所有服务

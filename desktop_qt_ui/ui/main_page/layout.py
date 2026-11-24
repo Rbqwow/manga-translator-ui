@@ -328,15 +328,17 @@ def preview_builtin_prompt(self, stem: str) -> str:
 
     dict_dir = resource_path("dict")
     file_path = resolve_builtin_prompt_path(dict_dir, stem)
-    if hasattr(self, "prompt_list_widget"):
-        blocker = QSignalBlocker(self.prompt_list_widget)
+    list_widget = getattr(self, "prompt_list_widget", None)
+    if list_widget is not None and not sip.isdeleted(list_widget):
+        blocker = QSignalBlocker(list_widget)
         try:
-            self.prompt_list_widget.clearSelection()
-            self.prompt_list_widget.setCurrentRow(-1)
+            list_widget.clearSelection()
+            list_widget.setCurrentRow(-1)
         finally:
             del blocker
-    if hasattr(self, "prompt_preview_panel"):
-        self.prompt_preview_panel.load_file(file_path)
+    preview_panel = getattr(self, "prompt_preview_panel", None)
+    if preview_panel is not None and not sip.isdeleted(preview_panel):
+        preview_panel.load_file(file_path)
     return file_path
 
 

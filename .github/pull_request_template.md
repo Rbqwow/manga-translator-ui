@@ -41,6 +41,6 @@ N/A
 - [ ] 已同步上游仓库的最新默认分支并处理冲突。/ Synchronized with the latest upstream default branch and resolved conflicts.
 - [ ] 只提交与当前问题有关的文件，不包含编辑器配置、临时文件、运行产物、个人配置或无关格式化。/ Included only files related to this change; no editor settings, temporary files, runtime output, personal configuration, or unrelated formatting.
 - [ ] 代码遵循仓库现有结构和风格，不包含调试输出、注释掉的旧代码、未使用导入、死代码或临时兼容逻辑。/ Followed existing repository patterns and removed debug output, commented-out old code, unused imports, dead code, and temporary compatibility logic.
-- [ ] 已更新所有受影响的调用方，以及必要的测试、文档和中英文内容。/ Updated all affected callers and any necessary tests, documentation, and Chinese/English content.
+- [ ] 已更新所有受影响的调用方以及必要的中文文档。/ Updated all affected callers and any necessary documentation.
 - [ ] 已验证实际改动，并在上方写明验证命令、步骤和结果。/ Verified the actual change and documented the commands, steps, and results above.
 - [ ] 已确认提交内容不包含 API Key、Token、Cookie、账号、个人路径或其他敏感信息。/ Confirmed that the PR contains no API keys, tokens, cookies, accounts, personal paths, or other sensitive information.

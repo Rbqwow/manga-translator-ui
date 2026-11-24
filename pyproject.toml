@@ -1,7 +1,7 @@
 # uv 依赖配置（替代 requirements_cpu/gpu/amd/metal.txt）
 #
 # 安装方式（五选一，dependency groups 互斥）:
-#   uv sync                                      # 默认：NVIDIA CUDA 13.0 + 打包/测试工具
+#   uv sync                                      # 默认：NVIDIA CUDA 13.0 + 打包工具
 #   uv sync --no-default-groups --group cuda12.6 # NVIDIA CUDA 12.6 版
 #   uv sync --no-default-groups --group cpu      # CPU 版
 #   uv sync --no-default-groups --group rocm7.2.1 # Linux AMD ROCm 7.2.1 版
@@ -161,15 +161,12 @@ packaging = [
     "pyinstaller==6.17.0",
     "pyinstaller-hooks-contrib==2025.9",
 ]
-test = [
-    "pytest==9.1.1",
-]
 
 [tool.uv]
 # 本项目按应用管理，不构建/安装自身
 package = false
-# 本仓库默认使用 NVIDIA CUDA 13.0 环境，并保留项目打包和测试工具
-default-groups = ["cuda13.0", "packaging", "test"]
+# 本仓库默认使用 NVIDIA CUDA 13.0 环境，并保留项目打包工具
+default-groups = ["cuda13.0", "packaging"]
 # 五种后端互斥，不能同时安装
 conflicts = [
     [
@@ -180,11 +177,6 @@ conflicts = [
         { group = "metal" },
     ],
 ]
-
-[tool.pytest.ini_options]
-# 固定到当前仓库，避免 pytest 向上继承相邻旧仓库的配置和源码路径。
-testpaths = ["test"]
-pythonpath = [".", "desktop_qt_ui"]
 
 [tool.uv.sources]
 # torch 索引按 dependency group 绑定；metal 不绑定，回落到默认 PyPI（自动 MPS 版）

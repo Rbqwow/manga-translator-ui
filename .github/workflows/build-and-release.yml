@@ -69,7 +69,7 @@ jobs:
           throw "Portable root was not found next to $($pythonCandidates[0].FullName)."
         }
 
-        $excluded = @('.git', '.github', '.venv', '.venv_cpu', '.venv_gpu', 'build', 'dist', 'models', 'models_backup', 'result', 'logs', 'scripts', 'test', 'reference-code', 'PortableGit', 'uploads', 'upload-cache', 'originals', 'manga_translator_work', 'memory_profiles', '.idea', '.vscode')
+        $excluded = @('.git', '.github', '.venv', '.venv_cpu', '.venv_gpu', 'build', 'dist', 'models', 'models_backup', 'result', 'logs', 'scripts', 'reference-code', 'PortableGit', 'uploads', 'upload-cache', 'originals', 'manga_translator_work', 'memory_profiles', '.idea', '.vscode')
         Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Force |
           Where-Object { $_.Name -notin $excluded -and $_.Name -ne 'portable' } |
           ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $portableDir -Recurse -Force }
@@ -213,7 +213,7 @@ jobs:
       run: |
         set -Eeuo pipefail
         VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
-        CHANGELOG_FILE="doc/CHANGELOG_v${VERSION}.md"
+        CHANGELOG_FILE="docs/CHANGELOG_v${VERSION}.md"
         if [ -f "$CHANGELOG_FILE" ]; then
           DELIM="END_OF_CHANGELOG_${GITHUB_RUN_ID}_${RANDOM}"
           {

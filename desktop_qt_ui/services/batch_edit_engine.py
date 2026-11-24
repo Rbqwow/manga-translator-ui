@@ -1,8 +1,8 @@
 """批量管理引擎 —— 条件求值、批量动作、``_translations.json`` 读改写。
 
-纯逻辑，零 Qt 依赖，线程封装在 ``batch_edit_service`` 里；这样条件求值和写回
-语义可以直接单测（与 ``file_list_data_service.build_file_catalog_snapshot``
-把纯函数入口独立出来是同一个理由）。
+纯逻辑，零 Qt 依赖，线程封装在 ``batch_edit_service`` 里；将条件求值和写回
+语义独立为纯函数入口（与 ``file_list_data_service.build_file_catalog_snapshot``
+保持相同的分层方式）。
 
 三条必须守住的约定（来自对现有链路的调研）：
 

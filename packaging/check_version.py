@@ -129,7 +129,7 @@ def main():
             print("")
             
             # 尝试读取远程 CHANGELOG
-            doc_dir = Path(__file__).parent.parent / "doc"
+            doc_dir = Path(__file__).parent.parent / "docs"
             # 去除版本号中可能的 'v' 前缀
             version_clean = remote_version.lstrip('v')
             changelog_file = doc_dir / f"CHANGELOG_v{version_clean}.md"

@@ -368,7 +368,7 @@ class LogService:
             self.console_handler = console_handler
         
         # In the desktop app recent logs are already a downstream listener
-        # handler. Keep a direct fallback for isolated service/tests only.
+        # handler. Keep a direct fallback for isolated service usage only.
         memory_handler = None
         if not is_queue_logging_active():
             memory_handler = RecentLogHandler()

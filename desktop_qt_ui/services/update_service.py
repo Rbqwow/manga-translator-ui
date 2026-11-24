@@ -92,7 +92,7 @@ def fetch_latest_release(
     behind = commits_behind(root, branch, executable=executable)
     if behind is None:
         raise RuntimeError(f"Unable to compare HEAD with origin/{branch}")
-    changelog_path = f"doc/CHANGELOG_v{latest_version}.md"
+    changelog_path = f"docs/CHANGELOG_v{latest_version}.md"
     release_notes = (
         remote_file(
             root,

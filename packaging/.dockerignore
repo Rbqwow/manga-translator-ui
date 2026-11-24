@@ -57,13 +57,8 @@ packaging/dist/
 logs/
 *.log
 
-# Test files
-test/
-tests/
-*.test.py
-
 # Documentation
-doc/
+docs/
 *.md
 !README.md
 
