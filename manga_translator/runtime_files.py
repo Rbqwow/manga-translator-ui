@@ -58,15 +58,19 @@ def _upgrade_runtime_defaults(logger: Any = None) -> None:
                 # v3.0.1：恢复竖排破折号专用替换前的内置/表格保存默认模板
                 "5ab345740c972146a561b682753fe07e",
                 "db562775e8a68692862d2cab0d2167bf",
+                # 波浪号统一归一为全角走旋转前的内置/表格保存默认模板
+                "eb7bf18ea5db1041dd6b106ef5db4b8f",
+                "552da944aff6838b3b9e9c703800f91d",
             },
         ),
         (
             "rich_text_rules",
             get_config_path("rich_text_rules.yaml"),
             {
-                # v3.0.1：破折号仍由富文本规则旋转时的内置/表格保存默认模板
+                # v3.0.1 及波浪号规则补全前的内置/表格保存默认模板
                 "3119fa189c04c4077e64853aa4e6beaf",
                 "5e316af98daaa21a1bd82efbc59983f0",
+                "3a725e8dd213cef44f75d931dc9d0511",
             },
         ),
     )
