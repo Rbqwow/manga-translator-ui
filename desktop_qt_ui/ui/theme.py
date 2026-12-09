@@ -36,6 +36,16 @@ def normalize_theme(theme: str | None) -> str:
     return theme if theme in _VALID_THEMES else DEFAULT_THEME
 
 
+def configure_ui_font(app: QApplication) -> None:
+    """Use Qt's native UI family without Fluent's costly multi-family lookup."""
+    from qfluentwidgets import setFontFamilies
+
+    # A multi-family request can populate every installed font on Windows just
+    # to size the first label. Qt still handles missing-glyph fallback with a
+    # single family. This affects UI chrome, not saved manga rendering fonts.
+    setFontFamilies([app.font().family()], save=False)
+
+
 def monospace_font(size: int = 11) -> QFont:
     preferred_families = ("Cascadia Mono", "Consolas", "Courier New")
     try:

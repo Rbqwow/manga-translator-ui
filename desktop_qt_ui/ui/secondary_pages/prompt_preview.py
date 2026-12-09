@@ -55,6 +55,7 @@ from qfluentwidgets import (
 
 from ui.qfluentwidgets_patches import install_qfluentwidgets_safety_patches
 from ui.secondary_pages.fluent_dialog import DialogCode, FluentSecondaryDialog
+from utils.font_fallback import install_safe_font_fallback_editor
 
 install_qfluentwidgets_safety_patches()
 from ui.secondary_pages.glossary_entry_model import (
@@ -788,9 +789,10 @@ def _get_basic_glossary_row(table: QTableWidget, row: int) -> Dict[str, str]:
 def _styled_text_edit(text: str = "", read_only: bool = False) -> QPlainTextEdit:
     """统一风格的文本编辑框。"""
     te = QPlainTextEdit()
-    te.setPlainText(text)
     te.setReadOnly(read_only)
     te.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+    install_safe_font_fallback_editor(te)
+    te.setPlainText(text)
     te.setTabStopDistance(28)
     te.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
     return te
@@ -1959,7 +1961,7 @@ class PromptEditorDialog(FluentSecondaryDialog):
                 else:
                     content = json.dumps(data, indent=2, ensure_ascii=False)
             except Exception as e:
-                self._status.setText(f"❌ {self._t('Serialize Error')}: {e}")
+                self._status.setText(f"{self._t('Serialize Error')}: {e}")
                 return
         else:
             # 自由编辑
@@ -1971,7 +1973,7 @@ class PromptEditorDialog(FluentSecondaryDialog):
                 try:
                     json.loads(content)
                 except json.JSONDecodeError as e:
-                    self._status.setText(f"❌ JSON {self._t('Format Error')}: {e}")
+                    self._status.setText(f"JSON {self._t('Format Error')}: {e}")
                     return
             elif ext in (".yaml", ".yml"):
                 try:
@@ -1980,14 +1982,14 @@ class PromptEditorDialog(FluentSecondaryDialog):
                 except ImportError:
                     pass
                 except Exception as e:
-                    self._status.setText(f"❌ YAML {self._t('Format Error')}: {e}")
+                    self._status.setText(f"YAML {self._t('Format Error')}: {e}")
                     return
 
         # 写入文件
         try:
             with open(self._file_path, "w", encoding="utf-8") as f:
                 f.write(content)
-            self._status.setText(f"✅ {self._t('Saved successfully')}")
+            self._status.setText(self._t("Saved successfully"))
             self._was_saved = True
             self._original_content = content
             # 同步另一个 tab
@@ -1995,7 +1997,7 @@ class PromptEditorDialog(FluentSecondaryDialog):
                 self._free_editor.setPlainText(content)
             self.accept()
         except Exception as e:
-            self._status.setText(f"❌ {self._t('Save failed')}: {e}")
+            self._status.setText(f"{self._t('Save failed')}: {e}")
 
     def get_was_modified(self) -> bool:
         if self._is_structured:

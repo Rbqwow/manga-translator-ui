@@ -19,6 +19,7 @@ from services import get_i18n_manager
 
 from .hover_hint import set_hover_hint
 from .widget_cleanup import delete_widget
+from utils.font_fallback import install_safe_font_fallback_editor
 
 
 _REGION_KEY_ROLE = Qt.ItemDataRole.UserRole.value + 1
@@ -251,6 +252,7 @@ class RegionListView(ListWidget):
 
         model_text = region.get("translation", "")
         translated_edit = TextEdit()
+        install_safe_font_fallback_editor(translated_edit)
         translated_edit.setPlainText(model_text if draft_text is None else draft_text)
         translated_edit.setProperty("modelText", model_text)
         translated_edit.setPlaceholderText(self._t("Translation"))

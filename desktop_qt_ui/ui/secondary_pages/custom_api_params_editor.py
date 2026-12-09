@@ -33,6 +33,7 @@ from ui.theme import (
 )
 from ui.widgets.widget_cleanup import delete_widget
 from ui.widgets.wheel_filter import TopLevelComboBox as ComboBox
+from utils.font_fallback import install_safe_font_fallback_editor
 
 
 def _identity_translate(text: str, **kwargs) -> str:
@@ -418,6 +419,7 @@ class CustomApiParamsEditorDialog(FluentSecondaryDialog):
 
         self.raw_editor = PlainTextEdit(page)
         self.raw_editor.setFont(_monospace_font())
+        install_safe_font_fallback_editor(self.raw_editor)
         self.raw_editor.setTabStopDistance(28)
         self.raw_editor.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)
         page_layout.addWidget(self.raw_editor, 1)

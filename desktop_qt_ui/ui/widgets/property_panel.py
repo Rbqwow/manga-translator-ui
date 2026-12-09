@@ -43,6 +43,7 @@ from services import get_config_service, get_i18n_manager
 
 # from .collapsible_frame import CollapsibleFrame  # 不再使用折叠框
 from ui.secondary_pages.themed_text_input_dialog import themed_get_text
+from utils.font_fallback import install_safe_font_fallback_editor
 from utils.font_list import FontComboBox
 
 from .color_picker import ColorPickerWidget
@@ -700,6 +701,7 @@ class PropertyPanel(QWidget):
 
         # 原文文本框
         self.original_text_box = TextEdit()
+        install_safe_font_fallback_editor(self.original_text_box)
         self.original_text_box.setUndoRedoEnabled(True)
         self.original_text_box.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded
@@ -711,6 +713,7 @@ class PropertyPanel(QWidget):
         self.original_text_box.setMaximumHeight(132)
 
         self.translated_text_box = TextEdit()
+        install_safe_font_fallback_editor(self.translated_text_box)
         self.translated_text_box.setUndoRedoEnabled(True)
         self.translated_text_box.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded

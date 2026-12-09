@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import BodyLabel, CaptionLabel, FluentIcon as FIF, PlainTextEdit, PrimaryPushButton, PushButton, SimpleCardWidget, TitleLabel
 from ui.secondary_pages.fluent_dialog import FluentSecondaryDialog
 from ui.secondary_pages.themed_message_box import themed_critical
+from utils.font_fallback import install_safe_font_fallback_editor
 
 
 class SimplePromptEditorDialog(FluentSecondaryDialog):
@@ -73,6 +74,7 @@ class SimplePromptEditorDialog(FluentSecondaryDialog):
 
         self.editor = PlainTextEdit(card)
         self.editor.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        install_safe_font_fallback_editor(self.editor)
         card_layout.addWidget(self.editor, 1)
 
         root.addWidget(card, 1)

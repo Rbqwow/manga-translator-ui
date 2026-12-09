@@ -48,6 +48,7 @@ from ui.theme import (
     monospace_font as _monospace_font,
 )
 from ui.widgets.hover_hint import install_hover_hint
+from utils.font_fallback import install_safe_font_fallback_editor
 
 logger = logging.getLogger("manga_translator")
 
@@ -100,9 +101,10 @@ def _divider() -> HorizontalSeparator:
 
 def _styled_text_edit(text: str = "", read_only: bool = False) -> QPlainTextEdit:
     editor = QPlainTextEdit()
-    editor.setPlainText(text)
     editor.setReadOnly(read_only)
     editor.setFont(_monospace_font())
+    install_safe_font_fallback_editor(editor)
+    editor.setPlainText(text)
     editor.setTabStopDistance(28)
     editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
     return editor

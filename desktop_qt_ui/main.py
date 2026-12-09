@@ -354,6 +354,9 @@ def main():
     
     # 1. 创建 QApplication 实例
     app = QApplication(sys.argv)
+    from ui.theme import configure_ui_font
+
+    configure_ui_font(app)
     app.setApplicationName("Manga Translator UI")
     app.setOrganizationName("Manga Translator UI")
     app_version = get_app_version()
