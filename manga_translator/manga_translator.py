@@ -437,8 +437,15 @@ def _should_use_per_block_canvas_buckets(device: Optional[str]) -> bool:
     )
 
 
-def _clear_cuda_per_block_caches(device: Optional[Any]) -> None:
-    """在非 ROCm 的 NVIDIA CUDA 逐块修复变尺寸或收尾时清理 cuFFT 计划与显存碎片。"""
+def _clear_cuda_per_block_caches(
+    device: Optional[Any],
+    *,
+    clear_cufft: bool = True,
+    empty_cache: bool = True,
+) -> None:
+    """在非 ROCm 的 NVIDIA CUDA 逐块修复变尺寸或收尾时按需清理 cuFFT 计划与显存碎片。"""
+    if not clear_cufft and not empty_cache:
+        return
     device_str = str(device) if device is not None else ""
     if (
         not device_str.startswith("cuda")
@@ -449,14 +456,16 @@ def _clear_cuda_per_block_caches(device: Optional[Any]) -> None:
     try:
         dev = torch.device(device_str)
         device_index = dev.index if dev.index is not None else torch.cuda.current_device()
-        cufft_cache = getattr(torch.backends.cuda, "cufft_plan_cache", None)
-        if cufft_cache is not None:
-            try:
-                cufft_cache[device_index].clear()
-            except Exception:
-                cufft_cache.clear()
-        with torch.cuda.device(device_index):
-            torch.cuda.empty_cache()
+        if clear_cufft:
+            cufft_cache = getattr(torch.backends.cuda, "cufft_plan_cache", None)
+            if cufft_cache is not None:
+                try:
+                    cufft_cache[device_index].clear()
+                except Exception:
+                    cufft_cache.clear()
+        if empty_cache:
+            with torch.cuda.device(device_index):
+                torch.cuda.empty_cache()
     except Exception:
         pass
 
@@ -3813,12 +3822,22 @@ class MangaTranslator:
                             else PER_BLOCK_CNN_MAX_SIDE
                         )
 
+                    uses_cufft = config.inpainter.inpainter in (
+                        Inpainter.lama_large,
+                        Inpainter.lama_mpe,
+                    )
+
                     async def _inpaint_block(crop, msk):
                         nonlocal block_dispatch_time, prev_block_shape
                         self._check_cancelled()
                         block_shape = tuple(crop.shape[:2]) if getattr(crop, 'ndim', 0) >= 2 else None
-                        if prev_block_shape is not None and block_shape != prev_block_shape:
-                            _clear_cuda_per_block_caches(self.device)
+                        if prev_block_shape is not None and block_shape != prev_block_shape and uses_cufft:
+                            # 并发流水线期间跳过逐块 empty_cache()，避免隐式设备同步拖慢并行的检测+OCR 线程。
+                            _clear_cuda_per_block_caches(
+                                self.device,
+                                clear_cufft=True,
+                                empty_cache=not bool(getattr(self, '_concurrent_gpu_active', False)),
+                            )
                         t0 = time.perf_counter()
                         try:
                             return await dispatch_inpainting(
@@ -3839,7 +3858,11 @@ class MangaTranslator:
                             panels=detected_panels)
                     finally:
                         if prev_block_shape is not None:
-                            _clear_cuda_per_block_caches(self.device)
+                            _clear_cuda_per_block_caches(
+                                self.device,
+                                clear_cufft=uses_cufft,
+                                empty_cache=not bool(getattr(self, '_concurrent_gpu_active', False)),
+                            )
                     # dispatch 含按需下载/加载模型，首次调用会明显偏大，故不称 model time
                     logger.info(
                         f"[Inpainting] Per-block inpainting completed: {block_count} blocks, "

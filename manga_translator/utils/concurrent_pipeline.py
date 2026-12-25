@@ -21,6 +21,7 @@ import numpy as np
 
 from . import Context, load_image, open_pil_image
 from .batch_skip import normalize_path, select_context_orders, slice_batch_indices
+from .gpu_memory import enter_concurrent_gpu, exit_concurrent_gpu
 
 # 使用 manga_translator 的主 logger，确保日志能被UI捕获
 logger = logging.getLogger('manga_translator')
@@ -102,6 +103,7 @@ class ConcurrentPipeline:
         self.has_critical_error = False  # 是否发生严重错误
         self.critical_error_msg = None   # 严重错误信息
         self.critical_error_exception = None  # 原始异常对象
+        self._concurrent_gpu_guard_held = False
         
         # 统计信息
         self.start_time = None
@@ -341,6 +343,23 @@ class ConcurrentPipeline:
                 logger.warning(f"[Concurrent pipeline] Failed to create SelectorEventLoop, falling back to the default event loop: {e}")
         return asyncio.new_event_loop()
     
+    def _acquire_concurrent_gpu_guard(self) -> None:
+        with self._lock:
+            if not self._concurrent_gpu_guard_held:
+                self._concurrent_gpu_guard_held = True
+                enter_concurrent_gpu()
+            self.translator._concurrent_gpu_active = True
+
+    def _release_concurrent_gpu_guard(self, *, restore_flag: bool | None = None) -> None:
+        with self._lock:
+            if self._concurrent_gpu_guard_held:
+                self._concurrent_gpu_guard_held = False
+                exit_concurrent_gpu()
+            if restore_flag is None:
+                self.translator._concurrent_gpu_active = False
+            else:
+                self.translator._concurrent_gpu_active = bool(restore_flag)
+
     def _detection_ocr_thread(self, file_paths: List[str], configs: List):
         """
         检测+OCR工作线程（在独立线程中运行）
@@ -513,8 +532,9 @@ class ConcurrentPipeline:
             self.stop_workers = True
             raise
         finally:
-            # 标记检测+OCR全部完成
+            # 标记检测+OCR全部完成；此后修复线程独占 GPU，可恢复常规显存回收与 CUDA Graph。
             self.detection_ocr_done = True
+            self._release_concurrent_gpu_guard()
             logger.info("[Detection+OCR thread] Processing completed")
     
     def _translation_thread(self):
@@ -1261,6 +1281,8 @@ class ConcurrentPipeline:
         # as soon as it becomes idle; no barrier between groups of requests.
         # Copy per worker so they inherit this task's failure policy; a Context
         # itself cannot be entered by multiple threads at the same time.
+        prev_concurrent_gpu_active = bool(getattr(self.translator, '_concurrent_gpu_active', False))
+        self._acquire_concurrent_gpu_guard()
         named_futures = [
             ('Detection+OCR', self._detection_executor.submit(copy_context().run, self._detection_ocr_thread, file_paths, configs)),
             *[(f'Translation-{index + 1}', self._translation_executor.submit(copy_context().run, self._translation_thread))
@@ -1346,6 +1368,7 @@ class ConcurrentPipeline:
             raise
         finally:
             self.stop_workers = True
+            self._release_concurrent_gpu_guard(restore_flag=prev_concurrent_gpu_active)
             # Wait for the workers so model cleanup is not handed control while
             # a worker still uses its tensors, but never block forever: a
             # blocking requests/ONNX call ignores cancel_futures, and the

@@ -1,7 +1,47 @@
 """Release unused accelerator allocations at batch and model boundaries."""
 import logging
+import threading
 
 logger = logging.getLogger(__name__)
+
+_CONCURRENT_GPU_LOCK = threading.Lock()
+_CONCURRENT_GPU_DEPTH = 0
+
+
+def enter_concurrent_gpu() -> None:
+    global _CONCURRENT_GPU_DEPTH
+    with _CONCURRENT_GPU_LOCK:
+        _CONCURRENT_GPU_DEPTH += 1
+
+
+def exit_concurrent_gpu() -> None:
+    global _CONCURRENT_GPU_DEPTH
+    with _CONCURRENT_GPU_LOCK:
+        if _CONCURRENT_GPU_DEPTH > 0:
+            _CONCURRENT_GPU_DEPTH -= 1
+
+
+def is_concurrent_gpu_active() -> bool:
+    with _CONCURRENT_GPU_LOCK:
+        return _CONCURRENT_GPU_DEPTH > 0
+
+
+def cuda_supports_native_bf16() -> bool:
+    """Return True only when the active CUDA device natively supports BF16 (without emulation)."""
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return False
+        checker = getattr(torch.cuda, 'is_bf16_supported', None)
+        if checker is None:
+            return False
+        try:
+            return bool(checker(including_emulation=False))
+        except TypeError:
+            return bool(checker())
+    except Exception:
+        return False
 
 
 def release_gpu_memory(device=None, *, aggressive=True):

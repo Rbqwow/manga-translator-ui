@@ -1176,6 +1176,12 @@ class MainAppLogic(QObject):
                 "openai_colorizer": "OpenAI Colorizer",
                 "gemini_colorizer": "Gemini Colorizer",
             },
+            "inpainting_precision": {
+                "auto": self._t("inpainting_precision_auto"),
+                "bf16": "bf16",
+                "fp32": "fp32",
+                "fp16": "fp16",
+            },
             "layout_mode": {
                 'smart_scaling': self._t("layout_mode_smart_scaling"),
                 'strict': self._t("layout_mode_strict"),

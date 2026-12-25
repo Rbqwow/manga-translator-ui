@@ -23,16 +23,17 @@ class InpainterType(Enum):
 
 class InpaintPrecision(Enum):
     """修复精度枚举"""
-    FP32 = "fp32"
-    FP16 = "fp16" 
+    AUTO = "auto"
     BF16 = "bf16"
+    FP32 = "fp32"
+    FP16 = "fp16"
 
 @dataclass
 class InpainterConfig:
     """擦除算法配置"""
     inpainter: InpainterType = InpainterType.LAMA_LARGE
     inpainting_size: int = 2048
-    inpainting_precision: InpaintPrecision = InpaintPrecision.BF16
+    inpainting_precision: InpaintPrecision = InpaintPrecision.AUTO
     blur_radius: int = 0
     
     def to_dict(self) -> Dict[str, Any]:
@@ -47,10 +48,15 @@ class InpainterConfig:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'InpainterConfig':
         """从字典创建配置对象"""
+        raw_precision = data.get("inpainting_precision", "auto")
+        try:
+            precision = InpaintPrecision(raw_precision)
+        except ValueError:
+            precision = InpaintPrecision.AUTO
         return cls(
             inpainter=InpainterType(data.get("inpainter", "lama_large")),
             inpainting_size=data.get("inpainting_size", 2048),
-            inpainting_precision=InpaintPrecision(data.get("inpainting_precision", "bf16")),
+            inpainting_precision=precision,
             blur_radius=max(0, min(200, int(data.get("blur_radius", 0) or 0))),
         )
 

@@ -19,6 +19,7 @@ from PIL import Image
 from ..config import OcrConfig
 from ..utils import Quadrilateral, chunks, ensure_serial_mps_loading, is_mps_device
 from ..utils.generic import AvgMeter
+from ..utils.gpu_memory import is_concurrent_gpu_active
 from ..utils.image_modes import normalize_rgb_image
 from .model_paddleocr_vl import ModelPaddleOCRVL
 
@@ -217,20 +218,52 @@ class ModelHayaiOCR(ModelPaddleOCRVL):
             return [str(item).strip() if item is not None else "" for item in raw]
         return [""] * expected_len
 
-    def _recognize_single(self, img: np.ndarray | Image.Image, prompt_text: str = "") -> str:
+    def _should_use_cuda_graph(self, batch_size: int = 1) -> bool:
+        # CUDA Graph 捕获在多线程并发占用同一张 GPU 时可能因跨线程流捕获冲突失败，
+        # 因此仅在非并发 GPU 阶段且单条 bucket 时启用。
+        return (
+            self.device == "cuda"
+            and batch_size == 1
+            and not is_concurrent_gpu_active()
+        )
+
+    def _recognize_single(
+        self,
+        img: np.ndarray | Image.Image,
+        prompt_text: str = "",
+        *,
+        use_cuda_graph: bool | None = None,
+    ) -> str:
         """Run Hayai v2.7 crop-level OCR on a single text box."""
         pil_img = Image.fromarray(img) if isinstance(img, np.ndarray) else img
         pil_img = normalize_rgb_image(pil_img)
+        graph_flag = self._should_use_cuda_graph(1) if use_cuda_graph is None else bool(use_cuda_graph)
 
-        with torch.no_grad():
-            generated = self.model.ocr(
-                pil_img,
-                self.processor,
-                max_patches="auto",
-                max_new_tokens=self.MAX_NEW_TOKENS,
-                use_cuda_graph=(self.device == "cuda"),
-                dtype=getattr(self, "model_dtype", None),
+        try:
+            with torch.no_grad():
+                generated = self.model.ocr(
+                    pil_img,
+                    self.processor,
+                    max_patches="auto",
+                    max_new_tokens=self.MAX_NEW_TOKENS,
+                    use_cuda_graph=graph_flag,
+                    dtype=getattr(self, "model_dtype", None),
+                )
+        except Exception as exc:
+            if not graph_flag:
+                raise
+            self.logger.warning(
+                f"Hayai single-region CUDA graph OCR failed ({exc}); retrying without CUDA graph"
             )
+            with torch.no_grad():
+                generated = self.model.ocr(
+                    pil_img,
+                    self.processor,
+                    max_patches="auto",
+                    max_new_tokens=self.MAX_NEW_TOKENS,
+                    use_cuda_graph=False,
+                    dtype=getattr(self, "model_dtype", None),
+                )
         texts = self._coerce_ocr_texts(generated, 1)
         return texts[0] if texts else ""
 
@@ -261,8 +294,8 @@ class ModelHayaiOCR(ModelPaddleOCRVL):
             batch_failed = False
             try:
                 # Reuse cached b=1 CUDA graphs for single-item buckets; disable CUDA graphs
-                # for variable multi-item buckets to avoid recapture thrashing across pages.
-                use_graph = self.device == "cuda" and len(batch_imgs) == 1
+                # for variable multi-item buckets or during concurrent GPU pipeline execution.
+                use_graph = self._should_use_cuda_graph(len(batch_imgs))
                 with torch.no_grad():
                     raw = self.model.ocr(
                         batch_imgs,
@@ -285,12 +318,12 @@ class ModelHayaiOCR(ModelPaddleOCRVL):
             if not batch_failed:
                 continue
 
-            if self.device == "cuda" and torch.cuda.is_available():
+            if self.device == "cuda" and torch.cuda.is_available() and not is_concurrent_gpu_active():
                 torch.cuda.empty_cache()
 
             for orig_idx, pil_img in zip(idxs, batch_imgs):
                 try:
-                    results[orig_idx] = self._recognize_single(pil_img, "")
+                    results[orig_idx] = self._recognize_single(pil_img, "", use_cuda_graph=False)
                 except Exception as item_err:
                     results[orig_idx] = ""
                     errors[orig_idx] = item_err.with_traceback(None)

@@ -272,13 +272,20 @@ class EditorControllerInpaintService:
         if device == "cuda":
             import torch
 
-            if not torch.cuda.is_available():
+            if torch.cuda.is_available():
+                device = "cuda"
+            elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                device = "mps"
+            else:
                 device = "cpu"
 
         inpainter_config = InpainterConfig()
-        inpainter_config.inpainting_precision = InpaintPrecision(
-            request.config.inpainting_precision
-        )
+        try:
+            inpainter_config.inpainting_precision = InpaintPrecision(
+                request.config.inpainting_precision
+            )
+        except ValueError:
+            inpainter_config.inpainting_precision = InpaintPrecision.auto
         inpainter_config.force_use_torch_inpainting = (
             request.config.force_use_torch_inpainting
         )

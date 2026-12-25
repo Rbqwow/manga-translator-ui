@@ -190,7 +190,9 @@ class KoharuLayoutHighresDetector(OfflineDetector):
             return torch.bfloat16
         if env_dtype:
             self.logger.warning(f"Koharu Layout HighRes: ignoring invalid MANGA_KOHARU_DTYPE={env_dtype!r}")
-        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        from ..utils.gpu_memory import cuda_supports_native_bf16
+
+        return torch.bfloat16 if cuda_supports_native_bf16() else torch.float16
 
     def _load_model_config(self) -> None:
         config_path = self._get_file_path(self._CONFIG_FILENAME)

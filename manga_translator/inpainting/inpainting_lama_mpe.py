@@ -15,6 +15,7 @@ from torch import Tensor
 
 from ..config import InpainterConfig
 from ..utils import resize_keep_aspect
+from ..utils.gpu_memory import cuda_supports_native_bf16
 from ..utils.onnx_runtime import (
     create_inference_session,
     create_session_options,
@@ -27,6 +28,41 @@ TORCH_DTYPE_MAP = {
     'fp16': torch.float16,
     'bf16': torch.bfloat16,
 }
+
+
+def _resolve_lama_cuda_precision(raw_precision, logger=None) -> torch.dtype:
+    key = (
+        raw_precision.value
+        if hasattr(raw_precision, 'value')
+        else str(raw_precision)
+    ).strip().lower()
+    if key == 'auto':
+        if cuda_supports_native_bf16():
+            if logger is not None:
+                logger.debug('Lama inpainting auto precision selected bf16 (native CUDA BF16 supported).')
+            return torch.bfloat16
+        if logger is not None:
+            logger.debug('Lama inpainting auto precision selected fp32 (no native CUDA BF16 support).')
+        return torch.float32
+    if key == 'fp32':
+        return torch.float32
+    if key == 'fp16':
+        if cuda_supports_native_bf16():
+            if logger is not None:
+                logger.warning('Switch to bf16 due to Lama only compatible with bf16 and fp32.')
+            return torch.bfloat16
+        if logger is not None:
+            logger.warning('Lama is incompatible with fp16 and this GPU lacks native bf16; falling back to fp32.')
+        return torch.float32
+    if key == 'bf16':
+        if cuda_supports_native_bf16():
+            return torch.bfloat16
+        if logger is not None:
+            logger.warning('bf16 requested for Lama, but this GPU lacks native bf16; falling back to fp32.')
+        return torch.float32
+    if logger is not None:
+        logger.warning(f'Unknown Lama inpainting precision {raw_precision!r}; falling back to fp32.')
+    return torch.float32
 
 
 def load_masked_position_encoding(mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -267,11 +303,7 @@ class LamaMPEInpainter(OfflineInpainter):
                 # Note: lama's weight shouldn't be convert to fp16 or bf16 otherwise it produces darkened results.
                 # but it can inference under torch.autocast
 
-                precision = TORCH_DTYPE_MAP[str(config.inpainting_precision)]
-                
-                if precision == torch.float16:
-                    precision = torch.bfloat16
-                    self.logger.warning('Switch to bf16 due to Lama only compatible with bf16 and fp32.')
+                precision = _resolve_lama_cuda_precision(config.inpainting_precision, self.logger)
 
                 with torch.autocast(device_type="cuda", dtype=precision):
                     img_inpainted_torch = self.model(img_torch, mask_torch)
@@ -674,10 +706,7 @@ class LamaLargeInpainter(LamaMPEInpainter):
             if not self.device.startswith('cuda'):
                 img_inpainted_torch = self.model(img_torch, mask_torch)
             else:
-                precision = TORCH_DTYPE_MAP[str(config.inpainting_precision)]
-                if precision == torch.float16:
-                    precision = torch.bfloat16
-                    self.logger.warning('Switch to bf16 due to Lama only compatible with bf16 and fp32.')
+                precision = _resolve_lama_cuda_precision(config.inpainting_precision, self.logger)
 
                 with torch.autocast(device_type="cuda", dtype=precision):
                     img_inpainted_torch = self.model(img_torch, mask_torch)

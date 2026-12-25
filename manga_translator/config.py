@@ -80,9 +80,10 @@ class Direction(str, Enum):
     v = "vertical"
 
 class InpaintPrecision(str, Enum):
+    auto = "auto"
+    bf16 = "bf16"
     fp32 = "fp32"
     fp16 = "fp16"
-    bf16 = "bf16"
 
     def __str__(self):
         return self.name
