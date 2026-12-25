@@ -418,6 +418,8 @@ class CliConfig(BaseModel):
     """Batch size for processing"""
     batch_concurrent: bool = False
     """Enable concurrent pipeline (Detection, OCR, Inpainting, Translation in parallel)"""
+    translation_concurrency: int = Field(default=3, ge=1, le=32)
+    """Maximum translation batches in flight when batch_concurrent is enabled."""
     format: Optional[str] = None
     """Output format"""
     save_quality: int = 100

@@ -1124,7 +1124,7 @@
   "desc_cli_export_from_local_json": "Pour Exporter la traduction et Exporter le texte original, lit le JSON local existant du projet et écrit uniquement le fichier texte annexe. Ignore la détection d'image, l'OCR, la traduction API et la réécriture du JSON afin de protéger les traductions modifiées.",
   "desc_cli_save_quality": "Qualité d'enregistrement JPEG/WebP/AVIF/HEIC (0-100). Des valeurs plus élevées donnent une meilleure qualité mais des fichiers plus volumineux.",
   "desc_cli_batch_size": "Nombre d'images envoyées au traducteur en une fois (3 par défaut). Des valeurs plus élevées sont plus rapides mais augmentent la difficulté, ralentissent les réponses et accroissent les erreurs. Recommandé : 1-10.",
-  "desc_cli_batch_concurrent": "Activer le traitement concurrent par lots pour accélérer la traduction de plusieurs images.",
+  "desc_cli_batch_concurrent": "Exécuter la détection, la traduction, la retouche et le rendu en parallèle, avec plusieurs lots de traduction en cours selon la concurrence de traduction.",
   "desc_cli_save_to_source_dir": "Enregistrer les traductions dans le sous-dossier manga_translator_work/result/ du dossier des images sources.",
   "desc_cli_export_editable_psd": "Exporter des fichiers PSD avec calques. Photoshop est requis. L'exportation inclut l'image d'origine, l'image inpaintée et les calques de texte éditables, et est enregistrée dans manga_translator_work/psd/ à côté de l'image source.",
   "desc_cli_psd_script_only": "Générer uniquement le script .jsx. Photoshop ne sera pas lancé automatiquement et aucun PSD ne sera généré directement. Le script est enregistré dans manga_translator_work/psd/ à côté de l'image source pour examen ou exécution manuelle.",
@@ -1532,5 +1532,7 @@
   "api_test_error_sakura_base": "Veuillez d'abord configurer SAKURA_API_BASE.",
   "api_test_error_unsupported": "Ce traducteur ne prend pas en charge le test API.",
   "Clear Selected": "Effacer la sélection",
-  "Search fonts…": "Rechercher des polices…"
+  "Search fonts…": "Rechercher des polices…",
+  "label_translation_concurrency": "Concurrence de traduction",
+  "desc_cli_translation_concurrency": "Nombre de lots de traduction exécutés simultanément lorsque le traitement concurrent est activé (1-32, par défaut 3). La taille du lot contrôle le nombre d'images par requête. Chaque lot utilise les pages précédentes déjà terminées à son démarrage ; définissez 1 pour conserver le contexte séquentiel complet."
 }
