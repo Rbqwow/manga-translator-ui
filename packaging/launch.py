@@ -2572,7 +2572,6 @@ def update_code_force(skip_confirm=False, target_branch=None):
         files_to_remove = [
             'Unix-Install-or-Update.sh',
             'Unix-Start.sh',
-            'test',
             '.editorconfig',
             '.gitattributes',
             '.gitignore',
