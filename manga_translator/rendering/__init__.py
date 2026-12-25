@@ -732,7 +732,14 @@ def calculate_uniformity(lines: List[str]) -> float:
     cv = std_length / mean_length if mean_length > 0 else float('inf')
     return cv
 
-def optimize_line_breaks_for_region(region: TextBlock, config: Config, target_font_size: int, bubble_width: float, bubble_height: float):
+def optimize_line_breaks_for_region(
+    region: TextBlock,
+    config: Config,
+    target_font_size: int,
+    bubble_width: float,
+    bubble_height: float,
+    allow_enlarge: bool = True,
+):
     """
     Optimize line breaks for a single region by testing all combinations.
     Returns the best text variant and the font size it achieves.
@@ -805,7 +812,8 @@ def optimize_line_breaks_for_region(region: TextBlock, config: Config, target_fo
             fit_ratio = min(width_ratio, height_ratio)
             
             # Calculate effective font size for this combination
-            effective_font_size = target_font_size * fit_ratio
+            effective_ratio = fit_ratio if allow_enlarge else min(fit_ratio, 1.0)
+            effective_font_size = target_font_size * effective_ratio
             
             # Calculate uniformity
             uniformity = calculate_uniformity(lines)
@@ -1095,9 +1103,7 @@ def _resolve_balloon_fill_fallback_font_size(
     lines_fully_enclosed: bool,
     region: Optional[TextBlock] = None,
 ) -> int:
-    """Choose the partial-mask fallback while keeping legacy behavior opt-in."""
-    if _balloon_fill_mask_layout_enabled(config) and not lines_fully_enclosed:
-        return max(int(layout_candidate_font_size), int(original_region_font_size), 1)
+    """Choose the partial-mask fallback using strict shrink-only bounds."""
     if region is not None:
         return _resolve_strict_layout_font_size(
             region=region,
@@ -1639,10 +1645,16 @@ def _layout_regions_to_font_size(
                     )
 
 
-            layout_candidate_font_size = int(max(target_font_size, layout_min_font_size))
+            initial_layout_font_size = int(max(target_font_size, layout_min_font_size))
+            layout_candidate_font_size = initial_layout_font_size
             remove_linebreak_punctuation = bool(getattr(config.render, 'remove_linebreak_punctuation', False))
             region_layout_mode = mode
-            if mode == 'balloon_fill' and not lines_fully_enclosed:
+            if bool(getattr(config.render, 'force_strict_layout', False)):
+                # `force_strict_layout` was declared but never consumed. Honour
+                # it here, the single place the per-region layout mode is
+                # decided, so it behaves like the --load-text layout.
+                region_layout_mode = 'strict'
+            elif mode == 'balloon_fill' and not lines_fully_enclosed:
                 # Text outside a complete bubble uses the same line-breaking
                 # and box-fit font rules as an explicitly selected strict mode.
                 region_layout_mode = 'strict'
@@ -1725,6 +1737,7 @@ def _layout_regions_to_font_size(
                         layout_candidate_font_size,
                         float(line_box_width),
                         float(line_box_height),
+                        allow_enlarge=(region_layout_mode != 'strict'),
                     )
                     region.translation = optimized_text
                     if remove_linebreak_punctuation:
@@ -1834,7 +1847,7 @@ def _layout_regions_to_font_size(
                     fallback_font_size = _resolve_strict_layout_font_size(
                         region=region,
                         config=config,
-                        layout_candidate_font_size=layout_candidate_font_size,
+                        layout_candidate_font_size=initial_layout_font_size,
                         box_fit_font_size=box_fit_font_size,
                     )
                     fallback_dst_points = _calc_region_dst_points_for_font(
@@ -1867,7 +1880,7 @@ def _layout_regions_to_font_size(
                         chosen_font_size = _resolve_balloon_fill_fallback_font_size(
                             region=region,
                             config=config,
-                            layout_candidate_font_size=layout_candidate_font_size,
+                            layout_candidate_font_size=initial_layout_font_size,
                             box_fit_font_size=box_fit_font_size,
                             original_region_font_size=original_region_font_size,
                             lines_fully_enclosed=lines_fully_enclosed,
@@ -2253,11 +2266,11 @@ def _layout_regions_to_font_size(
 
             # --- Mode: strict ---
             if region_layout_mode == 'strict':
-                # 有 BR 与无 BR 同一规则：最终文本按 OCR 框适配的字号作布局上限。
+                # 有 BR 与无 BR 同一规则：以初始字号为上限，按 OCR 框适配字号只收缩不放大。
                 layout_font_size = _resolve_strict_layout_font_size(
                     region=region,
                     config=config,
-                    layout_candidate_font_size=layout_candidate_font_size,
+                    layout_candidate_font_size=initial_layout_font_size,
                     box_fit_font_size=box_fit_font_size,
                 )
                 final_font_size = layout_font_size
