@@ -31,17 +31,17 @@ class ApiConflictItem(BaseModel):
 class WorkspaceInfoResponse(BaseModel):
     """Read-only workspace summary returned by get_workspace_info()."""
 
-    preset: str = "默认"
+    preset: str = "Default"
     target_lang: str = "CHS"
-    translation_mode: Literal["hq", "text"] = "hq"
+    translation_mode: Literal["hq", "text"] = "text"
     allow_on_demand_image: bool = True
-    effective_mode: EffectiveMode = "hq"
+    effective_mode: EffectiveMode = "text_on_demand"
     image_delivery: ImageDeliveryMode = "auto"
     inline_image_budget_mb: float = 2.0
     preview_max_size: int = 1024
     preview_format: Literal["jpeg", "webp", "png"] = "jpeg"
     preview_quality: int = 82
-    max_parallel_batches: int = 1
+    max_parallel_batches: int = 3
     batch_size: int = 3
     context_size: int = 3
     ai_line_break_enabled: bool = False

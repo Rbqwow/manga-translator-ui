@@ -326,7 +326,7 @@ class McpTranslationJob:
         self.batch_size = max(1, int(getattr(translator, "batch_size", 3) or 3))
         self.context_size = max(0, int(getattr(translator, "context_size", 0) or 0))
         self.batch_concurrent = bool(getattr(translator, "batch_concurrent", True))
-        self.max_parallel_batches = max(1, min(4, int(self.mcp_settings.get("max_parallel_batches", 1) or 1)))
+        self.max_parallel_batches = max(1, min(4, int(self.mcp_settings.get("max_parallel_batches", 3) or 3)))
         self.lease_timeout_seconds = max(0.05, float(self.mcp_settings.get("lease_timeout_seconds", 180) or 180))
         self.image_delivery = str(self.mcp_settings.get("image_delivery", "auto") or "auto")
         self.inline_image_budget_mb = float(self.mcp_settings.get("inline_image_budget_mb", 2.0) or 2.0)
@@ -2175,7 +2175,7 @@ class McpJobManager:
         cli_cfg = cfg_dict.get("cli") or {}
         mcp_cfg = cfg_dict.get("mcp") or {}
 
-        mode = str(mcp_cfg.get("translation_mode", "hq") or "hq")
+        mode = str(mcp_cfg.get("translation_mode", "text") or "text")
         allow_on_demand = bool(mcp_cfg.get("allow_on_demand_image", True))
         if mode == "hq":
             effective: EffectiveMode = "hq"
@@ -2212,7 +2212,7 @@ class McpJobManager:
                 busy_reason = "An MCP translation job is currently being initialized."
 
         return WorkspaceInfoResponse(
-            preset=str(app_cfg.get("current_preset") or "默认"),
+            preset=str(app_cfg.get("current_preset") or "Default"),
             target_lang=str(trans_cfg.get("target_lang") or "CHS"),
             translation_mode="hq" if mode == "hq" else "text",
             allow_on_demand_image=allow_on_demand,
@@ -2222,7 +2222,7 @@ class McpJobManager:
             preview_max_size=int(mcp_cfg.get("preview_max_size", 1024) or 1024),
             preview_format=str(mcp_cfg.get("preview_format", "jpeg") or "jpeg"),
             preview_quality=int(mcp_cfg.get("preview_quality", 82) or 82),
-            max_parallel_batches=int(mcp_cfg.get("max_parallel_batches", 1) or 1),
+            max_parallel_batches=int(mcp_cfg.get("max_parallel_batches", 3) or 3),
             batch_size=int(cli_cfg.get("batch_size", 3) or 3),
             context_size=context_size,
             ai_line_break_enabled=bool(render_cfg.get("disable_auto_wrap", False)),
@@ -2287,7 +2287,7 @@ class McpJobManager:
                 )
 
             mcp_cfg = dict(cfg_dict.get("mcp") or {})
-            mode = translation_mode or str(mcp_cfg.get("translation_mode", "hq") or "hq")
+            mode = translation_mode or str(mcp_cfg.get("translation_mode", "text") or "text")
             allow_on_demand = (
                 bool(allow_on_demand_image)
                 if allow_on_demand_image is not None

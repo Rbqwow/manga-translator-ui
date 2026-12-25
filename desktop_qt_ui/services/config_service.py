@@ -482,58 +482,6 @@ class ConfigService(QObject):
             self.current_config = AppSettings()
             return False
 
-    def _build_config_payload(self, save_path: str) -> Dict[str, Any]:
-        config_dict = self.current_config.model_dump()
-        is_default_config = save_path == self.default_config_path
-        if is_default_config:
-            config_dict.setdefault("detector", {})["min_box_area_ratio"] = 0
-
-        if is_default_config and not getattr(sys, "frozen", False):
-            app = config_dict.setdefault("app", {})
-            app.update(
-                {
-                    "last_open_dir": ".",
-                    "last_output_path": "",
-                    "favorite_folders": None,
-                    "folder_dialog_sort": "name_ascending",
-                    "theme": "light",
-                    "ui_language": "auto",
-                    "current_preset": "默认",
-                    "editor_snap_enabled": False,
-                    "editor_center_scale_enabled": False,
-                    "editor_rich_text_popup_enabled": True,
-                    "editor_rich_text_popup_pinned": False,
-                    "editor_auto_save_on_switch": True,
-                    "editor_auto_export_on_switch": True,
-                    "editor_suppress_unsaved_warning": False,
-                    "editor_auto_rich_text_rules": True,
-                    "editor_delete_and_recover": False,
-                    "saved_colors": None,
-                    "saved_style_presets": None,
-                    "saved_rich_text_presets": None,
-                }
-            )
-            config_dict.setdefault("cli", {})["verbose"] = False
-            render = config_dict.setdefault("render", {})
-            render.update(
-                {
-                    "font_family": "Microsoft YaHei UI",
-                    "disable_auto_wrap": False,
-                    "center_text_in_bubble": False,
-                    "optimize_line_breaks": False,
-                    "semantic_linebreak": False,
-                    "remove_linebreak_punctuation": False,
-                    "check_br_and_retry": False,
-                    "strict_smart_scaling": False,
-                    "balloon_fill_mask_layout": False,
-                }
-            )
-            config_dict.setdefault("translator", {})["high_quality_prompt_path"] = (
-                "dict/prompt_example.yaml"
-            )
-            config_dict.setdefault("ocr", {})["use_hybrid_ocr"] = False
-        return config_dict
-
     @staticmethod
     def _atomic_write_text(path: str, content: str) -> None:
         target = os.path.abspath(path)
@@ -602,6 +550,14 @@ class ConfigService(QObject):
         errors: list[str] = []
         for save_path, payload in config_writes.items():
             try:
+                # Compare in the writer thread so no-op saves retain formatting
+                # and mtime without adding disk I/O to the GUI thread.
+                try:
+                    with open(save_path, "r", encoding="utf-8") as existing:
+                        if json.load(existing) == payload:
+                            continue
+                except (OSError, ValueError):
+                    pass
                 content = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
                 cls._atomic_write_text(save_path, content)
             except Exception as exc:
@@ -687,21 +643,21 @@ class ConfigService(QObject):
         return True
 
     def request_save(self) -> bool:
-        """Queue the current default config snapshots for a coalesced write."""
+        """Queue the current user config snapshot for a coalesced write."""
         return self.save_config_file()
 
     def save_config_file(self, config_path: Optional[str] = None) -> bool:
-        """Queue a coalesced save; explicit export paths retain synchronous status."""
+        """Autosave only user settings; explicit exports retain synchronous status."""
         try:
             if config_path:
                 save_paths = [config_path]
-            elif getattr(sys, "frozen", False):
-                save_paths = [self.user_config_path]
             else:
-                save_paths = [self.user_config_path, self.default_config_path]
+                # config-example.json is an input template, never an autosave
+                # destination, including when running directly from source.
+                save_paths = [self.user_config_path]
 
             payloads = {
-                os.path.abspath(path): self._build_config_payload(path)
+                os.path.abspath(path): self.current_config.model_dump()
                 for path in save_paths
                 if path
             }
@@ -764,7 +720,7 @@ class ConfigService(QObject):
 
     def get_current_preset(self) -> str:
         """获取当前预设名称"""
-        return getattr(self.current_config.app, "current_preset", "默认")
+        return getattr(self.current_config.app, "current_preset", "Default")
 
     def set_current_preset(self, preset_name: str) -> bool:
         """设置当前预设名称并保存到配置文件"""
@@ -991,6 +947,10 @@ class ConfigService(QObject):
 
         # 2. 再加载用户配置（如果存在），覆盖默认配置
         if os.path.exists(self.user_config_path):
+            # Fill missing fields from the template before loading. Otherwise
+            # load_config_file() uses code defaults for this launch even though
+            # synchronization later writes different template defaults to disk.
+            self._sync_user_config()
             self.logger.info(f"Loading user configuration: {self.user_config_path}")
             self.load_config_file(self.user_config_path)
             self.config_path = self.user_config_path
@@ -1013,9 +973,6 @@ class ConfigService(QObject):
                     self.config_path = self.default_config_path
             else:
                 self.config_path = self.user_config_path
-
-        # 3. 同步用户配置（添加新字段、删除旧字段）
-        self._sync_user_config()
 
     def _sync_user_config(self):
         """
@@ -1082,3 +1039,95 @@ class ConfigService(QObject):
         """加载默认配置"""
         default_path = self.get_default_config_path()
         return self.load_config_file(default_path)
+
+    def get_default_config_dict(self) -> Dict[str, Any]:
+        """获取经模型校验后的完整默认配置字典。"""
+        default_path = self.get_default_config_path()
+        if default_path and os.path.exists(default_path):
+            try:
+                with open(default_path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                return AppSettings.model_validate(raw).model_dump()
+            except Exception as e:
+                self.logger.warning(f"Failed to read default config template; using code defaults: {e}")
+        return AppSettings().model_dump()
+
+    def reset_config_keys(self, keys) -> AppSettings:
+        """仅将指定的点路径配置项（或整节名称）恢复为默认值并持久化。"""
+        import copy
+
+        default_dict = self.get_default_config_dict()
+        current_dict = self.current_config.model_dump()
+
+        expanded_keys: List[str] = []
+        seen = set()
+        for raw_key in keys or ():
+            key = str(raw_key or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            expanded_keys.append(key)
+            if key == "upscale.upscale_ratio" and "upscale.realcugan_model" not in seen:
+                seen.add("upscale.realcugan_model")
+                expanded_keys.append("upscale.realcugan_model")
+            elif key == "app.theme" and "app.theme_user_preference" not in seen:
+                seen.add("app.theme_user_preference")
+                expanded_keys.append("app.theme_user_preference")
+
+        for full_key in expanded_keys:
+            parts = full_key.split(".")
+            src: Any = default_dict
+            found = True
+            for part in parts:
+                if isinstance(src, dict) and part in src:
+                    src = src[part]
+                else:
+                    found = False
+                    break
+            if not found:
+                continue
+
+            dst: Any = current_dict
+            for part in parts[:-1]:
+                if not isinstance(dst, dict):
+                    dst = None
+                    break
+                if part not in dst or not isinstance(dst[part], dict):
+                    dst[part] = {}
+                dst = dst[part]
+            if isinstance(dst, dict):
+                dst[parts[-1]] = copy.deepcopy(src)
+
+        new_config = AppSettings.model_validate(current_dict)
+        self.set_config(new_config)
+        self.save_config_file()
+        return new_config
+
+    def reset_all_settings(self) -> AppSettings:
+        """将全部配置恢复为默认值，保留路径记录、当前预设名及编辑器自定义调色板/样式预设。"""
+        import copy
+
+        preserved_app_keys = (
+            "last_open_dir",
+            "last_output_path",
+            "favorite_folders",
+            "folder_dialog_sort",
+            "current_preset",
+            "saved_colors",
+            "saved_style_presets",
+            "saved_rich_text_presets",
+        )
+        current_dict = self.current_config.model_dump()
+        reset_dict = self.get_default_config_dict()
+
+        current_app = current_dict.get("app") or {}
+        reset_app = reset_dict.get("app") or {}
+        for key in preserved_app_keys:
+            if key in current_app:
+                reset_app[key] = copy.deepcopy(current_app[key])
+        reset_dict["app"] = reset_app
+
+        new_config = AppSettings.model_validate(reset_dict)
+        self.set_config(new_config)
+        self.save_config_file()
+        return new_config

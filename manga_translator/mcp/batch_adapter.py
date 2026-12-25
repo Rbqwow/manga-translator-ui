@@ -199,7 +199,7 @@ def build_mcp_engine_config(
             "filter_text_enabled": bool(raw.get("filter_text_enabled", False)),
             "kernel_size": int(raw.get("kernel_size", 3) or 3),
             "force_simple_sort": bool(raw.get("force_simple_sort", False)),
-            "mask_dilation_offset": int(raw.get("mask_dilation_offset", 50) or 50),
+            "mask_dilation_offset": int(raw.get("mask_dilation_offset", 20) or 20),
             "font_family": render_data.get("font_family"),
             # Skip eager prepare_translation() in _translate_until_translation;
             # local CV models still lazy-load on first use, and McpJobManager owns idle TTL.

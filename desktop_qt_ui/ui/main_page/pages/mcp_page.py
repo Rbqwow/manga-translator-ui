@@ -94,17 +94,27 @@ class McpPagePanel(QWidget):
         outer.setSpacing(12)
 
         header_card = CardWidget(self)
-        header_layout = QVBoxLayout(header_card)
+        header_layout = QHBoxLayout(header_card)
         header_layout.setContentsMargins(18, 14, 18, 14)
-        header_layout.setSpacing(4)
+        header_layout.setSpacing(12)
+        header_text_col = QVBoxLayout()
+        header_text_col.setSpacing(4)
         self.title_label = TitleLabel(self._t("MCP Service"), header_card)
         self.subtitle_label = BodyLabel(
             self._t("MCP Page Subtitle"),
             header_card,
         )
         self.subtitle_label.setWordWrap(True)
-        header_layout.addWidget(self.title_label)
-        header_layout.addWidget(self.subtitle_label)
+        header_text_col.addWidget(self.title_label)
+        header_text_col.addWidget(self.subtitle_label)
+        header_layout.addLayout(header_text_col, 1)
+        self.restore_defaults_button = PushButton(self._t("Restore Page Defaults"), header_card)
+        self.restore_defaults_button.clicked.connect(self._on_restore_defaults_clicked)
+        header_layout.addWidget(
+            self.restore_defaults_button,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
         outer.addWidget(header_card)
 
         scroll = ScrollArea(self)
@@ -599,9 +609,20 @@ class McpPagePanel(QWidget):
         self._save_mcp_setting("port", port)
 
     def _on_mode_changed(self, _index: int) -> None:
-        mode = self.mode_combo.currentData() or "hq"
+        mode = self.mode_combo.currentData() or "text"
         self._update_on_demand_controls(mode)
         self._save_mcp_setting("translation_mode", mode)
+
+    def _on_restore_defaults_clicked(self) -> None:
+        if not self.controller or not hasattr(self.controller, "reset_settings_keys"):
+            return
+        if self.controller.reset_settings_keys(
+            ["mcp"],
+            scope_label=self._t("MCP Service"),
+            parent=self.window(),
+        ):
+            self.sync_from_config()
+            self.refresh_status()
 
     def _update_on_demand_controls(self, mode: str) -> None:
         is_hq = str(mode) == "hq"
@@ -1058,6 +1079,7 @@ class McpPagePanel(QWidget):
     def refresh_ui_texts(self) -> None:
         self.title_label.setText(self._t("MCP Service"))
         self.subtitle_label.setText(self._t("MCP Page Subtitle"))
+        self.restore_defaults_button.setText(self._t("Restore Page Defaults"))
         self.control_card_title.setText(self._t("MCP Control Card Title"))
         self.copy_url_button.setText(self._t("MCP Copy URL"))
         self.port_label.setText(self._t("MCP Port Label"))
@@ -1093,7 +1115,7 @@ class McpPagePanel(QWidget):
         self.use_gui_files_hint.setText(self._t("MCP Use GUI Files Hint"))
 
         self._populate_strategy_combo_texts()
-        self._update_on_demand_controls(self.mode_combo.currentData() or "hq")
+        self._update_on_demand_controls(self.mode_combo.currentData() or "text")
 
         self.progress_card_title.setText(self._t("MCP Progress Card Title"))
         self.stop_job_button.setText(self._t("MCP Stop Job"))

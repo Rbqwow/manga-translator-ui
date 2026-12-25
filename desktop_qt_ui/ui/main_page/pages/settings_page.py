@@ -97,8 +97,12 @@ def create_settings_page(self) -> QWidget:
     title_col.addWidget(self.settings_page_subtitle)
     header_layout.addLayout(title_col, 1)
 
+    self.restore_page_defaults_button = PushButton(self._t("Restore Page Defaults"))
+    self.restore_all_defaults_button = PushButton(self._t("Restore All Defaults"))
     self.export_config_button = PushButton(self._t("Export Config"))
     self.import_config_button = PushButton(self._t("Import Config"))
+    header_layout.addWidget(self.restore_page_defaults_button)
+    header_layout.addWidget(self.restore_all_defaults_button)
     header_layout.addWidget(self.export_config_button)
     header_layout.addWidget(self.import_config_button)
     page_layout.addWidget(header)
@@ -128,10 +132,13 @@ def create_settings_page(self) -> QWidget:
     self.settings_tab_routes = []
     self.settings_tab_route_indexes = {}
     self.settings_tab_route_widgets = {}
+    self.settings_tab_keys_by_route = {}
+    self._current_settings_route_key = None
     settings_tabs_layout.addWidget(self.settings_tabs)
     settings_tabs_layout.addWidget(self.settings_pages_panel, 1)
 
     def switch_settings_tab(route_key: str):
+        self._current_settings_route_key = route_key
         for current_route, widget in self.settings_tab_route_widgets.items():
             widget.setVisible(current_route == route_key)
 
@@ -179,6 +186,7 @@ def create_settings_page(self) -> QWidget:
         self.settings_tab_route_widgets[route_key] = widget
         self.settings_tabs.addItem(route_key, text)
         if index == 0:
+            self._current_settings_route_key = route_key
             self.settings_tabs.setCurrentItem(route_key)
 
     if self._settings_tabs_use_reclassify:
@@ -192,8 +200,19 @@ def create_settings_page(self) -> QWidget:
             add_settings_tab(route_key, tab_content_widget, tab_display_name)
             self.settings_tab_title_keys.append(tab_title_key)
             self.settings_tab_title_key_by_route[route_key] = tab_title_key
+            self.settings_tab_keys_by_route[route_key] = [
+                str(item).strip()
+                for item in tab.get("items", [])
+                if isinstance(item, str) and str(item).strip()
+            ]
             self.tab_frames[tab_id] = form_host
     else:
+        legacy_tab_keys = {
+            "Application Settings": ["app.theme", "app.ui_language", "app.auto_check_updates", "app.use_system_proxy", "app.unload_models_after_translation"],
+            "Basic Settings": ["translator", "ocr", "detector", "inpainter"],
+            "Advanced Settings": ["render", "upscale", "colorizer"],
+            "Options": ["cli", "filter_text_enabled", "force_simple_sort", "kernel_size", "mask_dilation_offset", "use_custom_api_params"],
+        }
         tabs_config = [
             ("Application Settings", self._t("Application Settings")),
             ("Basic Settings", self._t("Basic Settings")),
@@ -206,6 +225,36 @@ def create_settings_page(self) -> QWidget:
             add_settings_tab(route_key, tab_content_widget, tab_display_name)
             self.settings_tab_title_keys.append(tab_key)
             self.settings_tab_title_key_by_route[route_key] = tab_key
+            self.settings_tab_keys_by_route[route_key] = list(legacy_tab_keys.get(tab_key, []))
             self.tab_frames[tab_key] = form_host
+
+    def _on_restore_page_defaults():
+        route_key = self._current_settings_route_key or (
+            self.settings_tab_routes[0] if self.settings_tab_routes else None
+        )
+        if not route_key:
+            return
+        keys = list(self.settings_tab_keys_by_route.get(route_key, []))
+        title_key = self.settings_tab_title_key_by_route.get(route_key, "")
+        page_label = self._t(title_key) if title_key else self._t("Settings Page Title")
+        self.controller.reset_settings_keys(
+            keys,
+            scope_label=page_label,
+            parent=self._dialog_parent(),
+        )
+
+    def _on_restore_all_defaults():
+        prev_cfg = self.config_service.get_config()
+        prev_theme = prev_cfg.app.theme
+        prev_lang = prev_cfg.app.ui_language
+        if self.controller.reset_all_settings(parent=self._dialog_parent()):
+            new_cfg = self.config_service.get_config()
+            if new_cfg.app.theme != prev_theme and hasattr(self, "theme_change_requested"):
+                self.theme_change_requested.emit(new_cfg.app.theme)
+            if new_cfg.app.ui_language != prev_lang and hasattr(self, "language_change_requested"):
+                self.language_change_requested.emit(new_cfg.app.ui_language)
+
+    self.restore_page_defaults_button.clicked.connect(_on_restore_page_defaults)
+    self.restore_all_defaults_button.clicked.connect(_on_restore_all_defaults)
 
     return page

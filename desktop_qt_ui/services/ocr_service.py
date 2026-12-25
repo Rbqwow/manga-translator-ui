@@ -43,7 +43,7 @@ class OcrService:
         
         # OCR配置
         self.default_config = OcrConfig(
-            ocr=Ocr.ocr48px,  # 默认使用48px OCR模型
+            ocr=Ocr.hayai_ocr,  # 默认使用 hayai_ocr 模型
             min_text_length=0,
             ignore_bubble=0,
             prob=0.3,  # 最小置信度阈值
@@ -91,7 +91,7 @@ class OcrService:
         if not self.config_service:
             # 回退到默认配置
             return OcrConfig(
-                ocr=Ocr.ocr48px,
+                ocr=Ocr.hayai_ocr,
                 min_text_length=0,
                 ignore_bubble=0,
                 prob=0.3,
@@ -107,7 +107,7 @@ class OcrService:
             except Exception as parse_error:
                 self.logger.warning(f"Failed to parse OCR configuration; using defaults: {parse_error}")
                 ocr_config = OcrConfig(
-                    ocr=Ocr.ocr48px,
+                    ocr=Ocr.hayai_ocr,
                     min_text_length=0,
                     ignore_bubble=0,
                     prob=0.3,
@@ -118,7 +118,7 @@ class OcrService:
         except Exception as e:
             self.logger.error(f"Failed to get OCR configuration; using defaults: {e}")
             return OcrConfig(
-                ocr=Ocr.ocr48px,
+                ocr=Ocr.hayai_ocr,
                 min_text_length=0,
                 ignore_bubble=0,
                 prob=0.3,

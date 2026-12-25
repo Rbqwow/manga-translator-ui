@@ -330,6 +330,10 @@ class MainView(QObject):
         main_view_dynamic.set_parameters(self, config)
         if hasattr(self, "mcp_panel") and self.mcp_panel:
             self.mcp_panel.sync_from_config(config)
+        if hasattr(self, "about_page"):
+            from ui.main_page.pages.about_page import sync_about_preferences_from_config
+
+            sync_about_preferences_from_config(self)
 
     def _show_setting_description(self, key: str, name: str, description: str):
         """更新右侧描述面板"""
@@ -475,6 +479,10 @@ class MainView(QObject):
 
         self.update_start_button_text()
 
+        if hasattr(self, "restore_page_defaults_button"):
+            self.restore_page_defaults_button.setText(self._t("Restore Page Defaults"))
+        if hasattr(self, "restore_all_defaults_button"):
+            self.restore_all_defaults_button.setText(self._t("Restore All Defaults"))
         if hasattr(self, "export_config_button"):
             self.export_config_button.setText(self._t("Export Config"))
         if hasattr(self, "import_config_button"):

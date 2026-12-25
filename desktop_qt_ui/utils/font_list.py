@@ -92,7 +92,7 @@ def _font_search_placeholder(locale_code: str) -> str:
     except Exception:
         pass
     return key
-_SYSTEM_FONTS_ENABLED = True
+_SYSTEM_FONTS_ENABLED = False
 _FONT_COMBO_INSTANCES: weakref.WeakSet = weakref.WeakSet()
 _FONT_DIRECTORY_SIGNATURE: tuple | None = None
 _FONT_FILE_SIGNATURES: dict[str, tuple] = {}

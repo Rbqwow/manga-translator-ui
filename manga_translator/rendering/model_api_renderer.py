@@ -176,9 +176,9 @@ class BaseAPIRenderer:
     def _resolve_concurrency(self, config) -> int:
         render_config = getattr(config, "render", None)
         try:
-            return max(int(getattr(render_config, "ai_renderer_concurrency", 1) or 1), 1)
+            return max(int(getattr(render_config, "ai_renderer_concurrency", 3) or 3), 1)
         except (TypeError, ValueError):
-            return 1
+            return 3
 
     def _to_pil(self, image) -> Image.Image:
         if not isinstance(image, Image.Image):

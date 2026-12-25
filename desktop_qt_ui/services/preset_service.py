@@ -9,7 +9,8 @@ from typing import Dict, List, Optional
 
 from manga_translator.runtime_paths import get_application_dir
 
-DEFAULT_PRESET_NAME = "默认"
+DEFAULT_PRESET_NAME = "Default"
+LEGACY_DEFAULT_PRESET_NAME = "默认"
 
 
 class PresetService:
@@ -93,8 +94,16 @@ class PresetService:
         return default_env
     
     def _create_default_preset(self):
-        """创建默认预设"""
+        """创建默认预设（若存在旧版 '默认.json' 则自动迁移为 'Default.json'）"""
         default_preset_path = os.path.join(self.presets_dir, f"{DEFAULT_PRESET_NAME}.json")
+        legacy_preset_path = os.path.join(self.presets_dir, f"{LEGACY_DEFAULT_PRESET_NAME}.json")
+        if not os.path.exists(default_preset_path) and os.path.exists(legacy_preset_path):
+            try:
+                os.replace(legacy_preset_path, default_preset_path)
+                self.logger.info(f"Migrated legacy preset '{LEGACY_DEFAULT_PRESET_NAME}.json' -> '{DEFAULT_PRESET_NAME}.json'")
+                return
+            except Exception as e:
+                self.logger.warning(f"Failed to migrate legacy default preset: {e}")
         if not os.path.exists(default_preset_path):
             default_env = self._build_default_preset_env()
             try:

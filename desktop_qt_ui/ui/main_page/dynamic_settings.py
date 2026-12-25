@@ -28,6 +28,7 @@ from qfluentwidgets import (
 from qfluentwidgets import LineEdit as FluentLineEdit
 from qfluentwidgets import PushButton as QPushButton
 
+from services.preset_service import DEFAULT_PRESET_NAME
 from ui.widgets.hover_hint import set_hover_hint
 from ui.widgets.toggle_switch import ToggleSwitch
 from ui.widgets.wheel_filter import NoWheelComboBox as QComboBox
@@ -703,7 +704,7 @@ def set_parameters(self, config: dict):
     Receives a config dictionary and starts the incremental creation of setting widgets.
     """
     render_config = config.get("render", {}) if isinstance(config, dict) else {}
-    set_system_fonts_enabled(not bool(render_config.get("disable_system_fonts", False)))
+    set_system_fonts_enabled(not bool(render_config.get("disable_system_fonts", True)))
     try:
         config_signature = json.dumps(config, sort_keys=True, ensure_ascii=False, default=str)
     except Exception:
@@ -1021,7 +1022,7 @@ def _finalize_settings_body(self):
 
     self.delete_preset_button = QPushButton(self._t("Delete"))
     set_hover_hint(self.delete_preset_button, self._t("Delete selected preset"))
-    self.delete_preset_button.setEnabled(self.preset_combo.currentText() not in ("", "默认"))
+    self.delete_preset_button.setEnabled(self.preset_combo.currentText() not in ("", DEFAULT_PRESET_NAME))
 
     self.env_preset_layout.addWidget(preset_label)
     self.env_preset_layout.addWidget(self.preset_combo)
@@ -1035,7 +1036,7 @@ def _finalize_settings_body(self):
     delete_preset_button = self.delete_preset_button
     self.preset_combo.currentTextChanged.connect(
         lambda preset_name, button=delete_preset_button: button.setEnabled(
-            preset_name not in ("", "默认")
+            preset_name not in ("", DEFAULT_PRESET_NAME)
         )
     )
 

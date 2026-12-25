@@ -25,6 +25,7 @@ from manga_translator.image_formats import (
     IMAGE_FILE_DIALOG_PATTERNS,
 )
 from manga_translator.utils.openai_compat import resolve_openai_compatible_api_key
+from services.preset_service import DEFAULT_PRESET_NAME
 from PyQt6.QtCore import QByteArray, QMimeData, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QDrag, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import (
@@ -1720,7 +1721,7 @@ def refresh_preset_list(self, *, emit_change: bool = True):
 
         presets = self.controller.get_presets_list()
         if not presets:
-            self.controller.save_preset("默认", copy_current=False)
+            self.controller.save_preset(DEFAULT_PRESET_NAME, copy_current=False)
             presets = self.controller.get_presets_list()
 
         if presets:
@@ -1739,7 +1740,7 @@ def refresh_preset_list(self, *, emit_change: bool = True):
         self.preset_combo.blockSignals(False)
     if hasattr(self, "delete_preset_button"):
         self.delete_preset_button.setEnabled(
-            self.preset_combo.currentText() not in ("", "默认")
+            self.preset_combo.currentText() not in ("", DEFAULT_PRESET_NAME)
         )
 
 
@@ -1794,7 +1795,7 @@ def on_delete_preset_clicked(self):
     if not preset_name:
         QMessageBox.warning(self._dialog_parent(), self._t("Warning"), self._t("Please select a preset to delete"))
         return
-    if preset_name == "默认":
+    if preset_name == DEFAULT_PRESET_NAME:
         return
 
 
@@ -1857,7 +1858,7 @@ def on_preset_changed(self, new_preset_name: str):
             self.preset_combo.blockSignals(False)
         if hasattr(self, "delete_preset_button"):
             self.delete_preset_button.setEnabled(
-                self.preset_combo.currentText() not in ("", "默认")
+                self.preset_combo.currentText() not in ("", DEFAULT_PRESET_NAME)
             )
 
 

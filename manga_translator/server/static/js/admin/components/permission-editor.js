@@ -436,7 +436,7 @@ class PermissionEditor {
                 ${this.createFormRow(this.t('label_ignore_bubble', '忽略非气泡文本'), this.createInput('ocr', 'ignore_bubble', 'number', '0', '1', '0.01'), '忽略非气泡区域文本的阈值(0-1)，0=禁用，0.01-0.3=宽松，0.3-0.7=中等，0.7-1.0=严格', 'ocr', 'ignore_bubble')}
                 ${this.createFormRow(this.t('label_use_model_bubble_filter', '启用模型气泡过滤'), this.createCheckbox('ocr', 'use_model_bubble_filter'), '启用后仅保留与模型检测气泡有重叠的文本区域', 'ocr', 'use_model_bubble_filter')}
                 ${this.createFormRow(this.t('label_model_bubble_overlap_threshold', '模型气泡重叠阈值'), this.createInput('ocr', 'model_bubble_overlap_threshold', 'number', '0', '1', '0.01'), '文本框与模型气泡框的最小重叠比例(0-1)，值越小越宽松，默认0.1', 'ocr', 'model_bubble_overlap_threshold')}
-                ${this.createFormRow(this.t('label_use_model_bubble_repair_intersection', '扩大气泡修复范围'), this.createCheckbox('ocr', 'use_model_bubble_repair_intersection'), '仅保留与优化蒙版有交集的气泡连通域，并与优化蒙版合并', 'ocr', 'use_model_bubble_repair_intersection')}
+                ${this.createFormRow(this.t('label_use_model_bubble_repair_intersection', '扩大气泡修复范围'), this.createCheckbox('ocr', 'use_model_bubble_repair_intersection'), '将与修复蒙版有交集的气泡内缩区域并入修复蒙版（扩大到整个气泡内部，会擦除气泡内网点/花纹）', 'ocr', 'use_model_bubble_repair_intersection')}
                 ${this.createFormRow(this.t('label_limit_mask_dilation_to_bubble_mask', '膨胀不超过气泡蒙版'), this.createCheckbox('ocr', 'limit_mask_dilation_to_bubble_mask'), '按优化蒙版连通域裁剪：与气泡相交则只保留交集，不相交则保留原连通域', 'ocr', 'limit_mask_dilation_to_bubble_mask')}
                 ${this.createFormRow(this.t('label_prob', '文本区域最低概率 (prob)'), this.createInput('ocr', 'prob', 'number'), '文本区域的最小概率阈值', 'ocr', 'prob')}
                 ${this.createFormRow(this.t('label_merge_gamma', '合并-距离容忍度'), this.createInput('ocr', 'merge_gamma', 'number'), '值越高越宽容，默认0.8', 'ocr', 'merge_gamma')}
@@ -454,9 +454,9 @@ class PermissionEditor {
                 ${this.createFormRow(this.t('label_text_threshold', '文本阈值'), this.createInput('detector', 'text_threshold', 'number'), '', 'detector', 'text_threshold')}
                 ${this.createFormRow(this.t('label_box_threshold', '边界框生成阈值'), this.createInput('detector', 'box_threshold', 'number'), '边界框生成阈值，默认0.5', 'detector', 'box_threshold')}
                 ${this.createFormRow(this.t('label_unclip_ratio', 'Unclip比例'), this.createInput('detector', 'unclip_ratio', 'number'), '文本骨架扩展比例，默认2.5', 'detector', 'unclip_ratio')}
-                ${this.createFormRow(this.t('label_min_box_area_ratio', '最小检测框面积占比'), this.createInput('detector', 'min_box_area_ratio', 'number'), '相对图片总像素，默认0.0009(0.09%)', 'detector', 'min_box_area_ratio')}
-                ${this.createFormRow(this.t('label_use_yolo_obb', '启用YOLO辅助检测'), this.createCheckbox('detector', 'use_yolo_obb'), '启用YOLO旋转边界框辅助检测', 'detector', 'use_yolo_obb')}
-                ${this.createFormRow(this.t('label_use_sfx_filter', '拟声词过滤'), this.createCheckbox('detector', 'use_sfx_filter'), '过滤既未被YOLO other框包裹、也未与YOLO文本框达到重叠阈值的主检测框', 'detector', 'use_sfx_filter')}
+                ${this.createFormRow(this.t('label_min_box_area_ratio', '最小检测框面积占比'), this.createInput('detector', 'min_box_area_ratio', 'number'), '相对图片总像素，默认0（不过滤），例如0.0009(0.09%)', 'detector', 'min_box_area_ratio')}
+                ${this.createFormRow(this.t('label_use_yolo_obb', '启用YOLO辅助检测'), this.createCheckbox('detector', 'use_yolo_obb'), this.t('desc_detector_use_yolo_obb', '启用YOLO旋转边界框辅助检测（使用 koharu_layout_highres 时自动跳过）'), 'detector', 'use_yolo_obb')}
+                ${this.createFormRow(this.t('label_use_sfx_filter', '拟声词过滤'), this.createCheckbox('detector', 'use_sfx_filter'), this.t('desc_detector_use_sfx_filter', '过滤拟声词检测框（koharu_layout_highres 使用原生拟声词与气泡掩码过滤；其他检测器需同时启用 YOLO 辅助检测）'), 'detector', 'use_sfx_filter')}
                 ${this.createFormRow(this.t('label_yolo_obb_conf', 'YOLO置信度阈值'), this.createInput('detector', 'yolo_obb_conf', 'number'), '默认0.4', 'detector', 'yolo_obb_conf')}
                 ${this.createFormRow(this.t('label_yolo_obb_overlap_threshold', 'YOLO辅助检测重叠率删除阈值'), this.createInput('detector', 'yolo_obb_overlap_threshold', 'number'), '重叠比例阈值(0.0-1.0)，默认0.1', 'detector', 'yolo_obb_overlap_threshold')}
             </div>
@@ -507,7 +507,7 @@ class PermissionEditor {
                 ${this.createFormRow(this.t('label_inpainting_precision', '修复精度'), this.createSelect('inpainter', 'inpainting_precision', opts.inpainting_precision), '', 'inpainter', 'inpainting_precision')}
                 ${this.createFormRow(this.t('label_force_use_torch_inpainting', '强制使用PyTorch修复'), this.createCheckbox('inpainter', 'force_use_torch_inpainting'), '不使用ONNX，在ONNX内存问题时有用', 'inpainter', 'force_use_torch_inpainting')}
                 ${this.createFormRow(this.t('label_solid_fill_pure_bubbles', '纯色气泡直接填色'), this.createCheckbox('inpainter', 'solid_fill_pure_bubbles'), '纯色背景气泡跳过修复模型，直接用背景色填充', 'inpainter', 'solid_fill_pure_bubbles')}
-                ${this.createFormRow(this.t('label_per_block_inpainting', '逐块修复'), this.createCheckbox('inpainter', 'per_block_inpainting'), '使用优化蒙版逐块裁窗并补成正方形，不走长图切片流程', 'inpainter', 'per_block_inpainting')}
+                ${this.createFormRow(this.t('label_per_block_inpainting', '逐块修复'), this.createCheckbox('inpainter', 'per_block_inpainting'), this.t('desc_inpainter_per_block_inpainting', '按分镜内邻近连通块合并后逐块裁窗修复，仅回写目标蒙版像素并自动遮挡相邻未修复文字'), 'inpainter', 'per_block_inpainting')}
                 ${this.createFormRow(this.t('label_blur_radius', '模糊半径'), this.createInput('inpainter', 'blur_radius', 'number', '0', '200', '1'), '毛玻璃模糊半径大小（像素），0为自适应（范围 0~200）', 'inpainter', 'blur_radius')}
             </div>
             <div class="form-section">
@@ -566,11 +566,11 @@ class PermissionEditor {
                 ${this.createFormRow(this.t('label_rtl', '从右到左'), this.createCheckbox('render', 'rtl'), '', 'render', 'rtl')}
                 ${this.createFormRow(this.t('label_no_hyphenation', '禁用连字符'), this.createCheckbox('render', 'no_hyphenation'), '', 'render', 'no_hyphenation')}
                 ${this.createFormRow(this.t('label_bubble_layout_english', '根据气泡排版(强制横排)'), this.createCheckbox('render', 'bubble_layout_english'), '英文默认已启用此排版，开启后韩文/中文等其他语言也使用气泡形状排版并强制横排', 'render', 'bubble_layout_english')}
-                ${this.createFormRow(this.t('label_center_text_in_bubble', '垂直居中'), this.createCheckbox('render', 'center_text_in_bubble'), '气泡内文本垂直居中', 'render', 'center_text_in_bubble')}
+                ${this.createFormRow(this.t('label_center_text_in_bubble', '气泡内居中'), this.createCheckbox('render', 'center_text_in_bubble'), this.t('desc_render_center_text_in_bubble', '文本块在气泡框内居中显示'), 'render', 'center_text_in_bubble')}
                 ${this.createFormRow(this.t('label_optimize_line_breaks', 'AI断句自动扩大文字'), this.createCheckbox('render', 'optimize_line_breaks'), '自动优化换行以找到最佳字体大小', 'render', 'optimize_line_breaks')}
                 ${this.createFormRow(this.t('label_check_br_and_retry', 'AI断句检查'), this.createCheckbox('render', 'check_br_and_retry'), '检查翻译是否包含换行标记并重试', 'render', 'check_br_and_retry')}
                 ${this.createFormRow(this.t('label_strict_smart_scaling', 'AI断句自动扩大文字下不扩大文本框'), this.createCheckbox('render', 'strict_smart_scaling'), '智能缩放模式下防止文本框扩展', 'render', 'strict_smart_scaling')}
-                ${this.createFormRow(this.t('label_balloon_fill_mask_layout', '气泡蒙版排版'), this.createCheckbox('render', 'balloon_fill_mask_layout'), this.t('desc_render_balloon_fill_mask_layout', '无显式断行时按气泡蒙版最大内接范围自动断句；有显式断行时保留断点，以文本框中心为锚点并扩大字号搜索范围；后续文字框与已有文字框重叠时，缩小到最大不重叠字号。默认关闭。'), 'render', 'balloon_fill_mask_layout')}
+                ${this.createFormRow(this.t('label_balloon_fill_mask_layout', '气泡蒙版排版'), this.createCheckbox('render', 'balloon_fill_mask_layout'), this.t('desc_render_balloon_fill_mask_layout', '无显式断行时按气泡蒙版最大内接范围自动断句；有显式断行时保留断点，以文本框中心为锚点并扩大字号搜索范围；后续文字框与已有文字框重叠时，缩小到最大不重叠字号。默认开启。'), 'render', 'balloon_fill_mask_layout')}
             </div>
         `;
     }

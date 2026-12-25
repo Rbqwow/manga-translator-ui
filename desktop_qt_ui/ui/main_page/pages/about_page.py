@@ -196,6 +196,7 @@ def _create_section_card(
     subtitle_label.setWordWrap(True)
     card._about_title_label = title_label
     card._about_subtitle_label = subtitle_label
+    card._about_header_layout = header
     text_layout.addWidget(title_label)
     text_layout.addWidget(subtitle_label)
     header.addLayout(text_layout, 1)
@@ -395,6 +396,38 @@ def create_about_page(self) -> QWidget:
         FIF.SETTING,
     )
     self.about_preferences_card = preferences_card
+    self.about_restore_defaults_button = PushButton(
+        self._t("Restore Page Defaults"), preferences_card
+    )
+
+    def _on_about_restore_defaults():
+        prev_cfg = self.config_service.get_config()
+        prev_theme = prev_cfg.app.theme
+        prev_lang = prev_cfg.app.ui_language
+        if self.controller.reset_settings_keys(
+            [
+                "app.theme",
+                "app.theme_user_preference",
+                "app.ui_language",
+                "app.auto_check_updates",
+                "app.use_system_proxy",
+            ],
+            scope_label=self._t("Application Preferences"),
+            parent=self._dialog_parent(),
+        ):
+            new_cfg = self.config_service.get_config()
+            sync_about_preferences_from_config(self)
+            if new_cfg.app.theme != prev_theme and hasattr(self, "theme_change_requested"):
+                self.theme_change_requested.emit(new_cfg.app.theme)
+            if new_cfg.app.ui_language != prev_lang and hasattr(self, "language_change_requested"):
+                self.language_change_requested.emit(new_cfg.app.ui_language)
+
+    self.about_restore_defaults_button.clicked.connect(_on_about_restore_defaults)
+    preferences_card._about_header_layout.addWidget(
+        self.about_restore_defaults_button,
+        0,
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+    )
     preferences_grid = QGridLayout()
     preferences_grid.setHorizontalSpacing(20)
     preferences_grid.setVerticalSpacing(18)
@@ -612,8 +645,24 @@ def create_about_page(self) -> QWidget:
     return scroll
 
 
+def sync_about_preferences_from_config(self):
+    if not hasattr(self, "config_service") or self.config_service is None:
+        return
+    cfg = self.config_service.get_config()
+    if hasattr(self, "about_theme_combo"):
+        _populate_about_theme_combo(self)
+    if hasattr(self, "about_language_combo"):
+        _populate_about_language_combo(self)
+    if hasattr(self, "about_auto_check_checkbox"):
+        self.about_auto_check_checkbox.setCheckedSilently(bool(cfg.app.auto_check_updates))
+    if hasattr(self, "about_system_proxy_checkbox"):
+        self.about_system_proxy_checkbox.setCheckedSilently(bool(cfg.app.use_system_proxy))
+
+
 def refresh_about_page_texts(self):
     self.about_app_name.setText(self._t("Manga Translator"))
+    if hasattr(self, "about_restore_defaults_button"):
+        self.about_restore_defaults_button.setText(self._t("Restore Page Defaults"))
     self.about_app_description.setText(self._t("About Application Description"))
     self.about_version_label.setText(
         self._t(

@@ -1582,6 +1582,82 @@ class MainAppLogic(QObject):
                 self._t("Import Failed"),
                 self._t("Error occurred while importing config:\n{error}\n\nPlease ensure the file format is correct.", error=str(e))
             )
+
+    def reset_settings_keys(self, keys: List[str], scope_label: str = "", parent=None) -> bool:
+        """将指定配置项（单个设置页/分组）恢复为默认值并通知 UI 刷新。"""
+        from manga_translator.utils.system_proxy import set_system_proxy_enabled
+        from PyQt6.QtWidgets import QMessageBox
+
+        if not keys:
+            return False
+
+        page_name = scope_label or self._t("Settings Page Title")
+        reply = QMessageBox.question(
+            parent,
+            self._t("Restore Page Defaults"),
+            self._t("Confirm Restore Page Defaults", page=page_name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return False
+
+        try:
+            new_config = self.config_service.reset_config_keys(keys)
+            key_set = set(keys)
+            if "app.use_system_proxy" in key_set or "app" in key_set:
+                set_system_proxy_enabled(bool(new_config.app.use_system_proxy))
+            self.config_loaded.emit(new_config.model_dump())
+            self.logger.info(f"Restored default settings for page: {page_name}")
+            QMessageBox.information(
+                parent,
+                self._t("Restore Page Defaults"),
+                self._t("Page Defaults Restored", page=page_name),
+            )
+            return True
+        except Exception as e:
+            self.logger.error(f"Failed to restore page defaults ({page_name}): {e}")
+            QMessageBox.critical(
+                parent,
+                self._t("Restore default failed"),
+                str(e),
+            )
+            return False
+
+    def reset_all_settings(self, parent=None) -> bool:
+        """将全部配置恢复为默认值（保留 API 密钥、预设、目录记录与编辑器调色板）。"""
+        from manga_translator.utils.system_proxy import set_system_proxy_enabled
+        from PyQt6.QtWidgets import QMessageBox
+
+        reply = QMessageBox.question(
+            parent,
+            self._t("Restore All Defaults"),
+            self._t("Confirm Restore All Defaults"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return False
+
+        try:
+            new_config = self.config_service.reset_all_settings()
+            set_system_proxy_enabled(bool(new_config.app.use_system_proxy))
+            self.config_loaded.emit(new_config.model_dump())
+            self.logger.info("Restored all settings to defaults")
+            QMessageBox.information(
+                parent,
+                self._t("Restore All Defaults"),
+                self._t("All Defaults Restored"),
+            )
+            return True
+        except Exception as e:
+            self.logger.error(f"Failed to restore all settings to defaults: {e}")
+            QMessageBox.critical(
+                parent,
+                self._t("Restore default failed"),
+                str(e),
+            )
+            return False
     # endregion
 
     # region 文件管理
