@@ -195,8 +195,10 @@ class ScreenColorPicker(QWidget):
         p.setPen(QPen(QColor(180, 180, 180), 1))
         p.drawRoundedRect(mx, iy, sw, sw, 3, 3)
 
+        from ui.theme import monospace_font
+
         tx = mx + sw + 8
-        f = QFont("Consolas", 10)
+        f = monospace_font(10)
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(240, 240, 240))

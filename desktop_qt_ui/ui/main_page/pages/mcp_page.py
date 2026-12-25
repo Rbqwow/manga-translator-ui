@@ -169,6 +169,7 @@ class McpPagePanel(QWidget):
         self.status_dot.setFixedSize(10, 10)
         self.status_label = BodyLabel(self._t("MCP Status Stopped"), card)
         self.endpoint_label = CaptionLabel("http://127.0.0.1:8765/mcp", card)
+        self.endpoint_label.setFont(monospace_font(9))
         self.endpoint_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.copy_url_button = PushButton(self._t("MCP Copy URL"), card)
         self.copy_url_button.setIcon(FIF.COPY)

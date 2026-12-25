@@ -46,15 +46,48 @@ def configure_ui_font(app: QApplication) -> None:
     setFontFamilies([app.font().family()], save=False)
 
 
-def monospace_font(size: int = 11) -> QFont:
-    preferred_families = ("Cascadia Mono", "Consolas", "Courier New")
-    try:
-        available_families = set(QFontDatabase.families())
-    except Exception:
-        available_families = set()
+_RESOLVED_MONO_FAMILY: str | None = None
+_BUNDLED_MONO_REL_PATHS = (
+    "desktop_qt_ui/ui/fonts/MapleMono-NF-CN-Regular.ttf",
+    "ui/fonts/MapleMono-NF-CN-Regular.ttf",
+)
 
-    family = next((name for name in preferred_families if name in available_families), "Consolas")
-    font = QFont(family, size)
+
+def ensure_bundled_monospace_font() -> str:
+    """Register the bundled Maple Mono NF CN font once for UI monospace controls."""
+    global _RESOLVED_MONO_FAMILY
+    if _RESOLVED_MONO_FAMILY is not None:
+        return _RESOLVED_MONO_FAMILY
+
+    try:
+        from utils.resource_helper import iter_existing_resource_paths
+
+        for path in iter_existing_resource_paths(_BUNDLED_MONO_REL_PATHS):
+            font_id = QFontDatabase.addApplicationFont(path)
+            if font_id >= 0:
+                fams = tuple(dict.fromkeys(QFontDatabase.applicationFontFamilies(font_id)))
+                if fams:
+                    try:
+                        from utils.font_fallback import clear_font_fallback_caches
+
+                        clear_font_fallback_caches()
+                    except Exception:
+                        pass
+                    _RESOLVED_MONO_FAMILY = fams[0]
+                    return _RESOLVED_MONO_FAMILY
+    except Exception as exc:
+        logger.debug("Failed to register bundled UI monospace font: %s", exc)
+
+    app = QApplication.instance()
+    _RESOLVED_MONO_FAMILY = app.font().family() if app is not None else ""
+    return _RESOLVED_MONO_FAMILY
+
+
+def monospace_font(size: int = 11) -> QFont:
+    family = ensure_bundled_monospace_font()
+    font = QFont(family, size) if family else QFont()
+    if not family:
+        font.setPointSize(size)
     font.setStyleHint(QFont.StyleHint.Monospace)
     return font
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import html
 import logging
 import math
 import sys
@@ -29,11 +30,31 @@ from PyQt6.QtGui import (
     QFontMetricsF,
     QGuiApplication,
     QPainter,
+    QPalette,
     QRawFont,
     QSyntaxHighlighter,
     QTextCharFormat,
 )
-from PyQt6.QtWidgets import QLineEdit, QPlainTextEdit, QTextEdit, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QStyle,
+    QStyleOptionViewItem,
+    QStyledItemDelegate,
+    QTableView,
+    QTextEdit,
+    QWidget,
+)
+
+try:
+    from qfluentwidgets.components.widgets.table_view import (
+        TableItemDelegate as _TableItemDelegateBase,
+    )
+except Exception:
+    class _TableItemDelegateBase(QStyledItemDelegate):
+        margin = 2
 
 logger = logging.getLogger(__name__)
 
@@ -805,3 +826,186 @@ def apply_safe_font_to_widget_text(widget: QWidget, text: str) -> None:
     font = single_font_for_text(text, widget.font())
     if font is not None:
         widget.setFont(font)
+
+
+def _escape_html_font_family(family: str) -> str:
+    return html.escape(family, quote=True).replace("'", "&#39;")
+
+
+def set_safe_fallback_label_text(label: QLabel, text: str) -> None:
+    """Set plain text on a QLabel without triggering Qt's Windows font fallback scan.
+
+    Uses PlainText with a single NoFontMerging QFont whenever one family covers
+    all characters. For mixed-script text (e.g. symbols missing from the UI font),
+    renders escaped runs via RichText with explicit per-run font families so Qt
+    never populates all installed system fonts on the GUI thread.
+    """
+    normalized = "" if text is None else str(text)
+    if not is_safe_fallback_active():
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setText(normalized)
+        return
+
+    word_wrap = label.wordWrap()
+    if (
+        getattr(label, "_safe_fallback_plain_text", None) == normalized
+        and getattr(label, "_safe_fallback_word_wrap", None) == word_wrap
+    ):
+        return
+
+    base_family = getattr(label, "_safe_fallback_base_family", None)
+    if not base_family:
+        base_family = _canonical_base_family(label.font().family())
+        label._safe_fallback_base_family = base_family
+
+    base_font = QFont(label.font())
+    if base_family:
+        base_font.setFamilies([base_family])
+
+    if not normalized:
+        label.setFont(make_no_fallback_font(base_font, base_family))
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setText("")
+        label._safe_fallback_plain_text = ""
+        label._safe_fallback_word_wrap = word_wrap
+        return
+
+    single = single_font_for_text(normalized, base_font)
+    if single is not None:
+        label.setFont(single)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setText(normalized)
+        label._safe_fallback_plain_text = normalized
+        label._safe_fallback_word_wrap = word_wrap
+        return
+
+    clean_text = normalized.replace("\r\n", "\n").replace("\r", "\n")
+    runs = split_font_runs(clean_text, base_family)
+    label.setFont(make_no_fallback_font(base_font, base_family))
+
+    parts: list[str] = []
+    for run_family, run_text in runs:
+        escaped = html.escape(run_text)
+        if run_family.casefold() != base_family.casefold():
+            fam_attr = _escape_html_font_family(run_family)
+            parts.append(f"<span style=\"font-family:'{fam_attr}';\">{escaped}</span>")
+        else:
+            parts.append(escaped)
+
+    white_space = "pre-wrap" if word_wrap else "pre"
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setText(f'<div style="white-space: {white_space};">{"".join(parts)}</div>')
+    label._safe_fallback_plain_text = normalized
+    label._safe_fallback_word_wrap = word_wrap
+
+
+class SafeFontFallbackTableDelegate(_TableItemDelegateBase):
+    """TableItemDelegate that resolves fallback glyphs safely on Windows."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._suppress_mixed_text_for_paint = False
+
+    def _apply_safe_fallback_option(self, option) -> None:
+        if is_safe_fallback_active() and option.text:
+            single_font = single_font_for_text(option.text, option.font)
+            if single_font is not None:
+                option.font = single_font
+            else:
+                option.font = make_no_fallback_font(option.font)
+                if self._suppress_mixed_text_for_paint:
+                    option.text = ""
+                    option.features &= ~option.ViewItemFeature.HasDisplay
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        self._apply_safe_fallback_option(option)
+
+    def paint(self, painter, option, index) -> None:
+        if not is_safe_fallback_active():
+            super().paint(painter, option, index)
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if not opt.text or single_font_for_text(opt.text, opt.font) is not None:
+            super().paint(painter, option, index)
+            return
+
+        self._suppress_mixed_text_for_paint = True
+        try:
+            super().paint(painter, option, index)
+        finally:
+            self._suppress_mixed_text_for_paint = False
+
+        margin = getattr(self, "margin", 2)
+        opt.rect = opt.rect.adjusted(0, margin, 0, -margin)
+        style = opt.widget.style() if opt.widget is not None else QApplication.style()
+        text_rect = style.subElementRect(
+            QStyle.SubElement.SE_ItemViewItemText, opt, opt.widget
+        )
+        text_margin = (
+            style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, opt, opt.widget) + 1
+        )
+        text_rect = text_rect.adjusted(text_margin, 0, -text_margin, 0)
+
+        if not (opt.state & QStyle.StateFlag.State_Enabled):
+            color_group = QPalette.ColorGroup.Disabled
+        elif not (opt.state & QStyle.StateFlag.State_Active):
+            color_group = QPalette.ColorGroup.Inactive
+        else:
+            color_group = QPalette.ColorGroup.Active
+        color_role = (
+            QPalette.ColorRole.HighlightedText
+            if (opt.state & QStyle.StateFlag.State_Selected)
+            else QPalette.ColorRole.Text
+        )
+
+        painter.save()
+        try:
+            painter.setPen(opt.palette.color(color_group, color_role))
+            paint_fallback_runs(
+                painter,
+                text_rect,
+                opt.text,
+                opt.font,
+                opt.displayAlignment,
+                opt.textElideMode,
+            )
+        finally:
+            painter.restore()
+
+    def sizeHint(self, option, index) -> QSize:
+        if not is_safe_fallback_active():
+            return super().sizeHint(option, index)
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        base = super().sizeHint(option, index)
+        if opt.text and single_font_for_text(opt.text, opt.font) is None:
+            margin = getattr(self, "margin", 2)
+            text_size = measure_fallback_text_size(opt.text, opt.font)
+            return QSize(
+                max(base.width(), text_size.width() + 36),
+                max(base.height(), text_size.height() + 2 * margin),
+            )
+        return base
+
+    def createEditor(self, parent, option, index):
+        editor = super().createEditor(parent, option, index)
+        if isinstance(editor, QLineEdit):
+            install_safe_font_fallback_line_edit(editor)
+        return editor
+
+
+def install_safe_font_fallback_table(table: QTableView) -> Optional[SafeFontFallbackTableDelegate]:
+    """Attach safe Windows font fallback rendering to a QTableView / QTableWidget."""
+    if not is_safe_fallback_active():
+        return None
+    existing = getattr(table, "_safe_font_fallback_delegate", None)
+    if existing is not None:
+        return existing
+    delegate = SafeFontFallbackTableDelegate(table)
+    table.setItemDelegate(delegate)
+    table._safe_font_fallback_delegate = delegate
+    return delegate

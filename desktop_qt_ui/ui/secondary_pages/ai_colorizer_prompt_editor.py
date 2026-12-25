@@ -48,7 +48,11 @@ from ui.theme import (
     monospace_font as _monospace_font,
 )
 from ui.widgets.hover_hint import install_hover_hint
-from utils.font_fallback import install_safe_font_fallback_editor
+from utils.font_fallback import (
+    install_safe_font_fallback_editor,
+    install_safe_font_fallback_table,
+    set_safe_fallback_label_text,
+)
 
 logger = logging.getLogger("manga_translator")
 
@@ -85,13 +89,15 @@ def is_ai_colorizer_prompt_file(file_path: str) -> bool:
 
 
 def _section_label(text: str) -> BodyLabel:
-    label = BodyLabel(text)
+    label = BodyLabel()
+    set_safe_fallback_label_text(label, text)
     return label
 
 
 def _dim_label(text: str) -> CaptionLabel:
-    label = CaptionLabel(text)
+    label = CaptionLabel()
     label.setWordWrap(True)
+    set_safe_fallback_label_text(label, text)
     return label
 
 
@@ -117,6 +123,7 @@ def _make_reference_images_table(
 ) -> QTableWidget:
     rows = entries or []
     table = QTableWidget()
+    install_safe_font_fallback_table(table)
     table.setBorderVisible(True)
     table.setBorderRadius(8)
     table.setRowCount(len(rows))

@@ -10,7 +10,6 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PyQt6 import sip
 from PyQt6.QtCore import QSignalBlocker, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -55,7 +54,12 @@ from qfluentwidgets import (
 
 from ui.qfluentwidgets_patches import install_qfluentwidgets_safety_patches
 from ui.secondary_pages.fluent_dialog import DialogCode, FluentSecondaryDialog
-from utils.font_fallback import install_safe_font_fallback_editor
+from utils.font_fallback import (
+    install_safe_font_fallback_editor,
+    install_safe_font_fallback_line_edit,
+    install_safe_font_fallback_table,
+    set_safe_fallback_label_text,
+)
 
 install_qfluentwidgets_safety_patches()
 from ui.secondary_pages.glossary_entry_model import (
@@ -122,21 +126,25 @@ def _section_label(text: str, icon=None) -> QWidget:
         icon_widget.setFixedSize(18, 18)
         layout.addWidget(icon_widget)
 
-    layout.addWidget(BodyLabel(text, container))
+    label = BodyLabel(container)
+    set_safe_fallback_label_text(label, text)
+    layout.addWidget(label)
     layout.addStretch()
     return container
 
 
 def _dim_label(text: str) -> CaptionLabel:
-    lbl = CaptionLabel(text)
+    lbl = CaptionLabel()
     lbl.setWordWrap(True)
+    set_safe_fallback_label_text(lbl, text)
     return lbl
 
 
 def _body_label(text: str) -> BodyLabel:
-    lbl = BodyLabel(text)
+    lbl = BodyLabel()
     lbl.setWordWrap(True)
     lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    set_safe_fallback_label_text(lbl, text)
     return lbl
 
 
@@ -161,6 +169,7 @@ def _auto_size_table_height(table: QTableWidget, rows: int, cap: int, row_h: int
 def _make_glossary_table(entries: List[Dict[str, str]]) -> QTableWidget:
     """生成一个只读的 original → translation 表。"""
     table = QTableWidget()
+    install_safe_font_fallback_table(table)
     table.setUpdatesEnabled(False)
     try:
         blocker = QSignalBlocker(table)
@@ -230,6 +239,7 @@ def _make_glossary_entry_table(
     editable: bool = False,
 ) -> QTableWidget:
     table = QTableWidget()
+    install_safe_font_fallback_table(table)
     table.setUpdatesEnabled(False)
     try:
         blocker = QSignalBlocker(table)
@@ -303,6 +313,7 @@ def _normalize_reference_images(raw_items: Any) -> List[Dict[str, str]]:
 
 def _make_reference_images_table(entries: List[Dict[str, str]], editable: bool = False) -> QTableWidget:
     table = QTableWidget()
+    install_safe_font_fallback_table(table)
     table.setBorderVisible(True)
     table.setBorderRadius(8)
     table.setRowCount(len(entries))
@@ -436,7 +447,7 @@ class PromptPreviewPanel(CardWidget):
             self.load_file(file_path)
             return
         self._pending_load_path = file_path
-        self._filename_label.setText(os.path.basename(file_path))
+        set_safe_fallback_label_text(self._filename_label, os.path.basename(file_path))
         self._edit_btn.setEnabled(os.path.isfile(file_path))
         self._load_timer.start(delay_ms)
 
@@ -452,10 +463,10 @@ class PromptPreviewPanel(CardWidget):
 
             if not file_path or not os.path.isfile(file_path):
                 self._edit_btn.setEnabled(False)
-                self._filename_label.setText(self._t("File not found"))
+                set_safe_fallback_label_text(self._filename_label, self._t("File not found"))
                 return
 
-            self._filename_label.setText(os.path.basename(file_path))
+            set_safe_fallback_label_text(self._filename_label, os.path.basename(file_path))
 
             # 尝试解析
             data = self._try_load(file_path)
@@ -475,7 +486,9 @@ class PromptPreviewPanel(CardWidget):
         try:
             self._clear_content()
             self._edit_btn.setEnabled(False)
-            self._filename_label.setText(self._t("Select a prompt file to preview"))
+            set_safe_fallback_label_text(
+                self._filename_label, self._t("Select a prompt file to preview")
+            )
         finally:
             self._content_widget.setUpdatesEnabled(True)
 
@@ -748,6 +761,7 @@ class PromptPreviewPanel(CardWidget):
 def _make_editable_glossary_table(entries: List[Dict[str, str]]) -> QTableWidget:
     """生成一个可编辑的 original → translation 表。"""
     table = QTableWidget()
+    install_safe_font_fallback_table(table)
     table.setBorderVisible(True)
     table.setBorderRadius(8)
     table.setRowCount(len(entries))
@@ -788,9 +802,11 @@ def _get_basic_glossary_row(table: QTableWidget, row: int) -> Dict[str, str]:
 
 def _styled_text_edit(text: str = "", read_only: bool = False) -> QPlainTextEdit:
     """统一风格的文本编辑框。"""
+    from ui.theme import monospace_font
+
     te = QPlainTextEdit()
     te.setReadOnly(read_only)
-    te.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+    te.setFont(monospace_font(10))
     install_safe_font_fallback_editor(te)
     te.setPlainText(text)
     te.setTabStopDistance(28)
@@ -849,6 +865,7 @@ class GlossaryEntryDialog(FluentSecondaryDialog):
 
         form.addWidget(_dim_label(self._t("Original")))
         self._original_edit = QLineEdit()
+        install_safe_font_fallback_line_edit(self._original_edit)
         self._original_edit.setText(self._entry.get("original", ""))
         form.addWidget(self._original_edit)
 
@@ -908,6 +925,7 @@ class GlossaryEntryDialog(FluentSecondaryDialog):
     @staticmethod
     def _make_alias_table(values: List[Dict[str, Any]]) -> QTableWidget:
         table = QTableWidget()
+        install_safe_font_fallback_table(table)
         table.setBorderVisible(True)
         table.setBorderRadius(8)
         table.setColumnCount(3)
@@ -1356,6 +1374,7 @@ class PromptEditorDialog(FluentSecondaryDialog):
 
     def _fill_project_title(self, layout: QVBoxLayout, title: str = ""):
         self._title_edit = QLineEdit()
+        install_safe_font_fallback_line_edit(self._title_edit)
         self._title_edit.setText(title)
         layout.addWidget(self._title_edit)
 

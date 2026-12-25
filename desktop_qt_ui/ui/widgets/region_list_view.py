@@ -19,7 +19,10 @@ from services import get_i18n_manager
 
 from .hover_hint import set_hover_hint
 from .widget_cleanup import delete_widget
-from utils.font_fallback import install_safe_font_fallback_editor
+from utils.font_fallback import (
+    install_safe_font_fallback_editor,
+    set_safe_fallback_label_text,
+)
 
 
 _REGION_KEY_ROLE = Qt.ItemDataRole.UserRole.value + 1
@@ -245,8 +248,9 @@ class RegionListView(ListWidget):
         drag_handle.pressed.connect(lambda item=item: self._select_drag_item(item))
         drag_handle.drag_requested.connect(lambda item=item: self._start_row_drag(item))
 
-        original_label = BodyLabel(f"{index + 1}: {region.get('text', '')}")
+        original_label = BodyLabel()
         original_label.setWordWrap(True)
+        set_safe_fallback_label_text(original_label, f"{index + 1}: {region.get('text', '')}")
         header_layout.addWidget(drag_handle, 0, Qt.AlignmentFlag.AlignTop)
         header_layout.addWidget(original_label, 1)
 
@@ -287,8 +291,7 @@ class RegionListView(ListWidget):
             original_label = widget.findChild(BodyLabel)
         if original_label is not None:
             new_text = f"{index + 1}: {region.get('text', '')}"
-            if original_label.text() != new_text:
-                original_label.setText(new_text)
+            set_safe_fallback_label_text(original_label, new_text)
 
         translated_edit = getattr(widget, "translated_edit", None)
         if translated_edit is None:

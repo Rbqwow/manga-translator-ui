@@ -1,7 +1,6 @@
 import os
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
@@ -72,8 +71,10 @@ class SimplePromptEditorDialog(FluentSecondaryDialog):
         hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         card_layout.addWidget(hint)
 
+        from ui.theme import monospace_font
+
         self.editor = PlainTextEdit(card)
-        self.editor.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.editor.setFont(monospace_font(10))
         install_safe_font_fallback_editor(self.editor)
         card_layout.addWidget(self.editor, 1)
 

@@ -178,9 +178,14 @@ def show_error_dialog(
     dialog.setContentCopyable(True)
 
     if len(detail_text) > 900:
+        from ui.theme import monospace_font
+        from utils.font_fallback import install_safe_font_fallback_editor
+
         dialog.contentLabel.setText(summary or "")
         details_edit = PlainTextEdit(dialog)
         details_edit.setReadOnly(True)
+        details_edit.setFont(monospace_font(10))
+        install_safe_font_fallback_editor(details_edit)
         details_edit.setPlainText(detail_text)
         details_edit.setMinimumHeight(260)
         # 详情区带 stretch，对话框放大时详情区跟着长
