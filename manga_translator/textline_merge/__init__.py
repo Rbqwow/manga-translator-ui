@@ -201,6 +201,16 @@ def _build_text_block_from_txtlns(txtlns: List[Quadrilateral], fg_color: Tuple[i
         if letter_spacing_val is not None:
             letter_spacing = float(letter_spacing_val)
 
+    det_labels = [lbl for lbl in (_get_det_label(txtln) for txtln in unique_txtlns) if lbl]
+    if det_labels:
+        region_det_label = (
+            'onomatopoeia'
+            if all(lbl == 'onomatopoeia' for lbl in det_labels)
+            else next((lbl for lbl in det_labels if lbl != 'onomatopoeia'), det_labels[0])
+        )
+    else:
+        region_det_label = None
+
     return TextBlock(
         lines,
         texts,
@@ -211,7 +221,8 @@ def _build_text_block_from_txtlns(txtlns: List[Quadrilateral], fg_color: Tuple[i
         bg_color=bg_color,
         line_spacing=line_spacing,
         letter_spacing=letter_spacing,
-        default_stroke_width=stroke_width
+        default_stroke_width=stroke_width,
+        det_label=region_det_label,
     )
 
 def _filter_model_assisted_small_font_payload(txtlns: List[Quadrilateral]) -> List[Quadrilateral]:

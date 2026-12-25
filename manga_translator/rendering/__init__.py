@@ -2540,10 +2540,16 @@ async def dispatch(
     # 与编辑器一致：每个区域先合成完整的特效、描边和正文，再按区域顺序
     # 叠到画布上，后面的区域覆盖前面的区域。不能跨区域分遍绘制，否则
     # 下层正文会浮到上层描边之上，破坏文本框之间的覆盖顺序。
-    for region, dst_points in tqdm(
+    # 当同一页同时存在拟声词与对白时，先绘制拟声词再绘制对白（稳定排序，
+    # 不改变同类框之间顺序与 text_regions 列表顺序），避免拟声词盖死对白。
+    paint_order = sorted(
         zip(text_regions, dst_points_list),
+        key=lambda pair: 0 if getattr(pair[0], 'det_label', None) == 'onomatopoeia' else 1,
+    )
+    for region, dst_points in tqdm(
+        paint_order,
         '[render]',
-        total=len(text_regions),
+        total=len(paint_order),
     ):
         region.dst_points = dst_points
         render_value = _region_render_value(region)

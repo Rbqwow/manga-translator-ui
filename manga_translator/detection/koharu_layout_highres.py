@@ -103,6 +103,12 @@ class KoharuLayoutHighresDetector(OfflineDetector):
     _DEFAULT_ONOMATOPOEIA_MIN_CONF = 0.40
     _DEFAULT_BUBBLE_CONF = 0.40
     _DEFAULT_PANEL_CONF = 0.40
+    # 单 query 在 text 与 onomatopoeia 之间分票（无气泡粗体艺术字/手写语气词）时的联合置信度兜底：
+    # 仅当两类均未单独过线、但各自具备明确信号且联合概率 1 - (1 - p_text)*(1 - p_sfx) 达标时捞回。
+    _SPLIT_VOTE_TEXT_RATIO = 0.65
+    _SPLIT_VOTE_SFX_RATIO = 0.45
+    _SPLIT_VOTE_JOINT_MARGIN = 0.12
+    _SPLIT_VOTE_SFX_DOMINANCE = 1.80
     _DEFAULT_NMS_IOU = 0.50
     _NESTED_SUPPRESS_RATIO = 0.80
     _SFX_SHARED_GLYPHS_RATIO = 0.50
@@ -115,6 +121,11 @@ class KoharuLayoutHighresDetector(OfflineDetector):
     _SFX_EXEMPT_RAW_IN_BUBBLE_RATIO = 0.85  # 拟声词免过滤：原气泡掩码内字形掩码占比下限
     _SFX_EXEMPT_TOL_IN_BUBBLE_RATIO = 0.92  # 拟声词免过滤：边缘容差气泡掩码内字形掩码占比下限
     _SFX_BUBBLE_EDGE_TOL_PX_1024 = 4.0  # 气泡边缘容差半径（按 1024px 基准缩放，吸收 480->1920 掩码量化误差）
+    # 气泡外超大/跨对白手绘拟声词自动保护（即使未开启 use_sfx_filter 也跳过，避免大面积修复糊图与巨字压盖）
+    _DESTRUCTIVE_SFX_FONT_RATIO = 0.095  # 单字估算字号 >= 0.095 * 页面短边
+    _DESTRUCTIVE_SFX_AREA_RATIO = 0.045  # 拟声词外接框面积 >= 0.045 * 页面短边^2
+    _DESTRUCTIVE_SFX_TEXT_COVER_RATIO = 0.35  # 拟声词框覆盖某 text 对白框面积 >= 35%
+    _DESTRUCTIVE_SFX_TEXT_AREA_MULT = 1.5  # 且拟声词框面积 >= 该对白框面积的 1.5 倍
     _PAPER_TOLERANCE = 32
     _PLAIN_PAPER_RATIO = 0.99
     _WAIST_NOTCH_RATIO = 0.04
@@ -419,6 +430,72 @@ class KoharuLayoutHighresDetector(OfflineDetector):
                 chosen[q] = idx
         return sorted(chosen.values())
 
+    @classmethod
+    def _select_split_vote_lettering(
+        cls,
+        probs_2d: torch.Tensor,
+        claimed_queries: torch.Tensor,
+        text_thr: float,
+        sfx_thr: float,
+        bubble_thr: float,
+        panel_thr: float,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """捞回单 query 在 text / onomatopoeia 之间分票而两边略低于单类阈值的文字框。
+
+        RF-DETR 使用独立二元 sigmoid 头，无气泡粗体字或手写语气词容易把置信度拆给
+        text 与 onomatopoeia（例如 text=0.23, sfx=0.34），导致两类各自差一点没过线。
+        仅在两类均具备有效信号且联合概率 1 - (1 - p_text)*(1 - p_sfx) 明显高于阈值时捞回。
+        """
+        device = probs_2d.device
+        dtype = probs_2d.dtype
+        empty_q = torch.empty((0,), device=device, dtype=torch.int64)
+        empty_l = torch.empty((0,), device=device, dtype=torch.int64)
+        empty_s = torch.empty((0,), device=device, dtype=dtype)
+
+        num_queries, num_classes = int(probs_2d.shape[0]), int(probs_2d.shape[1])
+        if num_queries == 0 or num_classes < 2:
+            return empty_q, empty_l, empty_s
+
+        p_text = probs_2d[:, 0]
+        p_sfx = probs_2d[:, 1]
+        p_joint = 1.0 - (1.0 - p_text) * (1.0 - p_sfx)
+
+        text_thr_f = float(text_thr)
+        sfx_thr_f = float(sfx_thr)
+        split_text_floor = text_thr_f * cls._SPLIT_VOTE_TEXT_RATIO
+        split_sfx_floor = sfx_thr_f * cls._SPLIT_VOTE_SFX_RATIO
+        split_joint_thr = max(sfx_thr_f, text_thr_f + cls._SPLIT_VOTE_JOINT_MARGIN)
+
+        unclaimed = torch.ones((num_queries,), device=device, dtype=torch.bool)
+        if claimed_queries.numel() > 0:
+            unclaimed[claimed_queries] = False
+        if num_classes >= 3:
+            unclaimed &= probs_2d[:, 2] <= float(bubble_thr)
+        if num_classes >= 4:
+            unclaimed &= probs_2d[:, 3] <= float(panel_thr)
+
+        rescue_mask = (
+            unclaimed
+            & (p_text <= text_thr_f)
+            & (p_sfx <= sfx_thr_f)
+            & (p_text >= split_text_floor)
+            & (p_sfx >= split_sfx_floor)
+            & (p_joint > split_joint_thr)
+        )
+        rescue_q = torch.nonzero(rescue_mask, as_tuple=False).reshape(-1)
+        if rescue_q.numel() == 0:
+            return empty_q, empty_l, empty_s
+
+        rt = p_text[rescue_q]
+        rs = p_sfx[rescue_q]
+        rescue_scores = p_joint[rescue_q]
+        rescue_labels = torch.where(
+            rs >= (cls._SPLIT_VOTE_SFX_DOMINANCE * rt),
+            torch.ones_like(rescue_q, dtype=torch.int64),
+            torch.zeros_like(rescue_q, dtype=torch.int64),
+        )
+        return rescue_q, rescue_labels, rescue_scores
+
     def _predict_patch_items(
         self,
         image_rgb: np.ndarray,
@@ -464,7 +541,8 @@ class KoharuLayoutHighresDetector(OfflineDetector):
             boxes_all = pred_boxes.float()
             num_classes_with_bg = int(logits.shape[-1])
 
-            probs = logits.sigmoid().reshape(1, -1)
+            probs_2d = logits[0].sigmoid()
+            probs = probs_2d.reshape(1, -1)
             k = min(int(self.num_select), int(probs.shape[1]))
             top_scores, top_indexes = torch.topk(probs, k, dim=1, largest=True, sorted=True)
             scores = top_scores[0]
@@ -484,12 +562,34 @@ class KoharuLayoutHighresDetector(OfflineDetector):
             thr_tensor = torch.tensor(thr_list, device=scores.device, dtype=scores.dtype)
             keep_mask = scores > thr_tensor[labels]
             selected = torch.nonzero(keep_mask, as_tuple=False).reshape(-1)
-            if selected.numel() == 0:
-                return []
 
             scores_sel = scores[selected]
             labels_sel = labels[selected]
             queries_sel = query_indexes[selected]
+
+            if (
+                self.class_id_to_label.get(0) == "text"
+                and self.class_id_to_label.get(1) == "onomatopoeia"
+            ):
+                rescue_q, rescue_l, rescue_s = self._select_split_vote_lettering(
+                    probs_2d,
+                    queries_sel,
+                    text_thr=text_thr,
+                    sfx_thr=sfx_thr,
+                    bubble_thr=bubble_thr,
+                    panel_thr=panel_thr,
+                )
+                if rescue_q.numel() > 0:
+                    queries_sel = torch.cat([queries_sel, rescue_q], dim=0)
+                    labels_sel = torch.cat([labels_sel, rescue_l], dim=0)
+                    scores_sel = torch.cat([scores_sel, rescue_s], dim=0)
+                    order = torch.argsort(scores_sel, descending=True)
+                    queries_sel = queries_sel[order]
+                    labels_sel = labels_sel[order]
+                    scores_sel = scores_sel[order]
+
+            if queries_sel.numel() == 0:
+                return []
 
             boxes_cxcywh = boxes_all[0, queries_sel]
             cx_cy = boxes_cxcywh[:, :2]
@@ -2245,6 +2345,48 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         return tol_share >= cls._SFX_EXEMPT_TOL_IN_BUBBLE_RATIO
 
     @classmethod
+    def _is_destructive_out_of_bubble_sfx(
+        cls,
+        item: _DetItem,
+        est_fs: float,
+        text_bboxes: List[np.ndarray],
+        orig_h: int,
+        orig_w: int,
+    ) -> Optional[str]:
+        """判断气泡外拟声词是否属于大面积/巨字/跨包裹对白的手绘艺术字。
+
+        这类拟声词若进入消字修复会大面积破坏原画，以系统字体重绘又会产生巨字压盖，
+        因此在未开启全局 use_sfx_filter 时也应默认跳过（小中号普通拟声词与气泡内拟声词不受影响）。
+        """
+        short_side = float(min(orig_h, orig_w))
+        if short_side <= 0.0:
+            return None
+
+        bx1, by1, bx2, by2 = [float(v) for v in item.bbox]
+        bw = max(0.0, bx2 - bx1)
+        bh = max(0.0, by2 - by1)
+        box_area = bw * bh
+
+        if float(est_fs) >= cls._DESTRUCTIVE_SFX_FONT_RATIO * short_side:
+            return "oversized_font"
+
+        if box_area >= cls._DESTRUCTIVE_SFX_AREA_RATIO * (short_side * short_side):
+            return "oversized_area"
+
+        if box_area > 0.0 and text_bboxes:
+            for tb in text_bboxes:
+                tx1, ty1, tx2, ty2 = [float(v) for v in tb]
+                t_area = max(0.0, tx2 - tx1) * max(0.0, ty2 - ty1)
+                if t_area <= 0.0 or box_area < cls._DESTRUCTIVE_SFX_TEXT_AREA_MULT * t_area:
+                    continue
+                iw = max(0.0, min(bx2, tx2) - max(bx1, tx1))
+                ih = max(0.0, min(by2, ty2) - max(by1, ty1))
+                if (iw * ih) / t_area >= cls._DESTRUCTIVE_SFX_TEXT_COVER_RATIO:
+                    return "wraps_text"
+
+        return None
+
+    @classmethod
     def _analyze_typography(
         cls,
         item: _DetItem,
@@ -2827,24 +2969,21 @@ class KoharuLayoutHighresDetector(OfflineDetector):
                 and float(it.bbox[3]) - float(it.bbox[1]) >= 1.0
             ]
 
-        # 5. 原生拟声词过滤
+        # 5. 原生拟声词过滤（含未开启 use_sfx_filter 时的气泡外超大/跨对白拟声词自动保护）
         lettering_items = [it for it in items if it.label in ("text", "onomatopoeia")]
 
         sfx_filtered_count = 0
-        if use_sfx_filter and lettering_items:
-            combined_bubble_mask = None
-            if not sfx_include_bubble and clean_bubble_mask is not None and np.any(clean_bubble_mask):
+        destructive_sfx_skipped = 0
+        has_sfx_items = any(it.label == "onomatopoeia" for it in lettering_items)
+        combined_bubble_mask = None
+        tolerant_bubble_mask = None
+        if has_sfx_items and clean_bubble_mask is not None and np.any(clean_bubble_mask):
+            if not use_sfx_filter or not sfx_include_bubble:
                 combined_bubble_mask = clean_bubble_mask
-
-            tolerant_bubble_mask = None
-            if (
-                not sfx_include_bubble
-                and combined_bubble_mask is not None
-                and any(it.label == "onomatopoeia" for it in lettering_items)
-            ):
                 tol_px = self._calc_bubble_edge_tol_px(orig_h, orig_w, mask_scale=mask_head_scale)
                 tolerant_bubble_mask = self._rect_dilate_bin(combined_bubble_mask, tol_px).astype(np.uint8) * 255
 
+        if use_sfx_filter and lettering_items:
             kept_lettering: List[_DetItem] = []
             for it in lettering_items:
                 if it.label != "onomatopoeia":
@@ -2857,6 +2996,35 @@ class KoharuLayoutHighresDetector(OfflineDetector):
                 sfx_filtered_count += 1
             lettering_items = kept_lettering
 
+        typography_results = [self._analyze_typography(it, orig_h, orig_w) for it in lettering_items]
+
+        if not use_sfx_filter and lettering_items:
+            text_bboxes = [it.bbox for it in lettering_items if it.label == "text"]
+            filtered_items: List[_DetItem] = []
+            filtered_typo = []
+            for it, typo in zip(lettering_items, typography_results):
+                if it.label == "onomatopoeia":
+                    in_bubble = (
+                        combined_bubble_mask is not None
+                        and self._is_onomatopoeia_in_bubble(it, combined_bubble_mask, tolerant_bubble_mask)
+                    )
+                    if not in_bubble:
+                        skip_reason = self._is_destructive_out_of_bubble_sfx(
+                            it, typo[0], text_bboxes, orig_h, orig_w
+                        )
+                        if skip_reason is not None:
+                            destructive_sfx_skipped += 1
+                            self.logger.debug(
+                                f"Koharu Layout HighRes: skipped destructive out-of-bubble SFX "
+                                f"({skip_reason}, est_fs={typo[0]:.1f}, "
+                                f"box={it.bbox[2]-it.bbox[0]:.0f}x{it.bbox[3]-it.bbox[1]:.0f})"
+                            )
+                            continue
+                filtered_items.append(it)
+                filtered_typo.append(typo)
+            lettering_items = filtered_items
+            typography_results = filtered_typo
+
         if want_bubble_mask:
             if own_bubble_mask is not None:
                 text_only_items = [it for it in lettering_items if it.label == "text"]
@@ -2866,8 +3034,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         raw_mask = self._compose_union_mask(lettering_items, orig_h, orig_w)
 
         textlines: List[Quadrilateral] = []
-        for it in lettering_items:
-            est_fs, est_dir, est_lines, sub_quads, _, rot_pts = self._analyze_typography(it, orig_h, orig_w)
+        for it, (est_fs, est_dir, est_lines, sub_quads, _, rot_pts) in zip(lettering_items, typography_results):
             if rot_pts is not None:
                 pts = rot_pts
             else:
@@ -2893,7 +3060,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         self.logger.info(
             f"Koharu Layout HighRes detected {len(textlines)} regions "
             f"(text_thr={text_thr:.2f}, sfx_thr={sfx_thr:.2f}, nms_iou={nms_iou:.2f}, "
-            f"sfx_filtered={sfx_filtered_count})"
+            f"sfx_filtered={sfx_filtered_count}, oversized_sfx_skipped={destructive_sfx_skipped})"
         )
 
         debug_img = self._build_verbose_debug(image, textlines, raw_mask) if verbose else None
