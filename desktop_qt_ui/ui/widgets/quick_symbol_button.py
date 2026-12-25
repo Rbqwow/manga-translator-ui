@@ -16,6 +16,7 @@ from qfluentwidgets import (
 from qfluentwidgets import FluentIcon as FIF
 
 from .hover_hint import set_hover_hint
+from utils.font_fallback import apply_safe_font_to_widget_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +61,7 @@ class _SymbolButton(PushButton):
     def __init__(self, spec: _SymbolSpec, parent: QWidget):
         super().__init__(parent=parent)
         self.setText(spec.display)
+        apply_safe_font_to_widget_text(self, spec.display)
         self.setFixedSize(48, 30)
 
 

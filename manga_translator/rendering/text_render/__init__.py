@@ -28,6 +28,7 @@ from ._fonts import (
     _state,
     _style_font_scope,
     font_registry_revision,
+    load_font_families,
     load_font_file,
     qt_family_is_ambiguous,
     register_font_file,

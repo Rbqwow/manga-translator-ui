@@ -469,11 +469,11 @@ async def get_config_options(
     if os.path.exists(FONTS_DIR):
         fonts = sorted([f for f in os.listdir(FONTS_DIR) if f.lower().endswith(('.ttf', '.otf', '.ttc'))])
     
-    from manga_translator.rendering.text_render import load_font_file
+    from manga_translator.rendering.text_render import load_font_families
     server_font_families = []
     for filename in fonts:
         try:
-            server_font_families.append(load_font_file(os.path.join(FONTS_DIR, filename)))
+            server_font_families.extend(load_font_families(os.path.join(FONTS_DIR, filename)))
         except Exception:
             pass
     
@@ -491,8 +491,8 @@ async def get_config_options(
                 user_font_resources = resource_service.get_user_fonts(session.username)
                 for font_resource in user_font_resources:
                     try:
-                        user_font_families.append(
-                            load_font_file(str(resource_service.base_path / font_resource.file_path))
+                        user_font_families.extend(
+                            load_font_families(str(resource_service.base_path / font_resource.file_path))
                         )
                     except Exception:
                         if font_resource.font_family:

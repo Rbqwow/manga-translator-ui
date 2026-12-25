@@ -107,6 +107,7 @@ _FONT_LOADING_TEXTS = {
     "ja_JP": "フォントを読み込み中…",
     "ko_KR": "글꼴 불러오는 중…",
     "es_ES": "Cargando fuentes…",
+    "fr_FR": "Chargement des polices…",
     "en_US": "Loading fonts…",
 }
 _FONT_ERROR_TEXTS = {
@@ -115,6 +116,7 @@ _FONT_ERROR_TEXTS = {
     "ja_JP": "読み込み失敗。閉じて再試行してください",
     "ko_KR": "불러오기 실패. 닫고 다시 시도하세요",
     "es_ES": "Error al cargar. Cierre y reintente",
+    "fr_FR": "Échec du chargement. Fermez et réessayez",
     "en_US": "Loading failed. Close and retry",
 }
 

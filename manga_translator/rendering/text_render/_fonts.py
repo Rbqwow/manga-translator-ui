@@ -30,7 +30,13 @@ try:
 except Exception:
     pass
 
-DEFAULT_FONT_FAMILY = 'Microsoft YaHei UI'
+DEFAULT_FONT_FAMILY = 'Noto Sans CJK SC::Medium'
+BUNDLED_FALLBACK_FONT_FAMILY = 'Noto Sans CJK SC'
+BUNDLED_FALLBACK_FONT_STYLE = 'Medium'
+_FONT_FAMILY_FALLBACK_ALIASES = {
+    'noto sans cjk sc': ('Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN'),
+    'noto sans sc': ('Noto Sans CJK SC', 'Source Han Sans SC', 'Source Han Sans CN'),
+}
 FONT_STYLE_SEPARATOR = '::'
 _thread_state = threading.local()
 _qt_runtime_lock = threading.Lock()
@@ -45,6 +51,8 @@ _font_registry_revision = 0
 _project_font_paths = set()
 _system_font_paths = set()
 _hyphenator_cache = {}
+# set_font() runs for every text region, so a missing family must warn only once.
+_missing_family_warned = set()
 
 
 @dataclass(frozen=True)
@@ -493,26 +501,55 @@ def set_font(font: str):
     _ensure_qt_runtime()
     _register_project_fonts()
     requested_family, requested_style = _split_font_value(requested)
-    family = _match_family(requested_family)
+    effective_style = requested_style
+
+    def _match_with_aliases(name: str):
+        matched = _match_family(name)
+        if matched is not None or not name:
+            return matched
+        for alias in _FONT_FAMILY_FALLBACK_ALIASES.get(name.casefold(), ()):
+            matched = _match_family(alias)
+            if matched is not None:
+                return matched
+        return None
+
+    family = _match_with_aliases(requested_family)
     if family is None and requested and _register_system_fonts():
-        family = _match_family(requested_family)
+        family = _match_with_aliases(requested_family)
     if family is not None and qt_family_is_ambiguous(family):
         logger.warning('Bracketed font family may not match correctly in Qt: %s', family)
     if family is None:
         # 无头下 QGuiApplication.font() 是逻辑字体 "Sans Serif"，匹配结果随机，
         # 直接回退到自带字体目录里保证存在的默认家族。
-        family = DEFAULT_FONT_FAMILY
-        if requested:
+        family = BUNDLED_FALLBACK_FONT_FAMILY
+        effective_style = BUNDLED_FALLBACK_FONT_STYLE
+        # Rendering calls set_font() per region; warn once per requested family.
+        warn_key = requested.casefold() if requested else ''
+        if warn_key and warn_key not in _missing_family_warned:
+            _missing_family_warned.add(warn_key)
             logger.warning('Qt font family not found: %s; using %s', requested, family)
-    _set_family(state, family, requested_style)
+    _set_family(state, family, effective_style)
 
 
 def load_font_file(path: str) -> str:
-    """Register a font file and return its Qt family without persisting the path."""
+    """Register a font file and return its primary Qt family without persisting the path."""
     resolved = _resolve_existing_font_path(path)
     if not resolved:
         raise FileNotFoundError(path)
     return _font_descriptor(resolved).family
+
+
+def load_font_families(path: str) -> list[str]:
+    """Register a font file (including .ttc collections) and return all Qt family names."""
+    resolved = _resolve_existing_font_path(path)
+    if not resolved:
+        raise FileNotFoundError(path)
+    _ensure_qt_runtime()
+    families = register_font_file(resolved)
+    unique = list(dict.fromkeys(families))
+    if unique:
+        return unique
+    return [_font_descriptor(resolved).family]
 
 
 def set_bold(bold: bool):
@@ -549,21 +586,31 @@ def _style_font_scope(style: TextStyle):
     try:
         yield
     finally:
-        _set_family(state, previous_family or DEFAULT_FONT_FAMILY, previous_style)
+        _set_family(state, previous_family or BUNDLED_FALLBACK_FONT_FAMILY, previous_style)
         state.bold = previous_bold
 
 
 def _layout_font(font_size: int, letter_spacing: float) -> QFont:
     state = _state()
-    family = state.font_family or DEFAULT_FONT_FAMILY
+    family = state.font_family or BUNDLED_FALLBACK_FONT_FAMILY
     style = state.font_style
     key = (family, style, bool(state.bold), int(max(font_size, 1)), round(float(letter_spacing), 4))
     qfont = _cache_get(state.qfonts, key)
     if qfont is None:
-        qfont = QFontDatabase.font(family, style, 12) if style else QFont()
-        if not style:
+        qfont = None
+        if style:
+            resolved = QFontDatabase.font(family, style, 12)
+            # QFontDatabase.font() silently returns the logical "Sans Serif" when the
+            # style is unknown; keep it only if it really resolved to the family.
+            if resolved.family().casefold() == family.casefold():
+                qfont = resolved
+                # Keep the weight implied by the style name (e.g. "::Medium");
+                # setBold(False) would reset it to Normal.
+                if state.bold:
+                    qfont.setBold(True)
+        if qfont is None:
+            qfont = QFont()
             qfont.setFamilies([family])
-        if state.bold or not style:
             qfont.setBold(state.bold)
         qfont.setPixelSize(key[3])
         qfont.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

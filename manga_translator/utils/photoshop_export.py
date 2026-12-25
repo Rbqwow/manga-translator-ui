@@ -59,61 +59,122 @@ app.preferences.typeUnits = TypeUnits.PIXELS;
 // 定义错误日志文件路径
 var ERROR_FILE_PATH = '{error_file}';
 
-// 字体查找函数：根据字体名称查找 PostScript 名称
+// 字体查找函数：根据字体名称（支持 "Family::Style"）查找 PostScript 名称
 // Photoshop 的 textItem.font 需要使用 PostScript 名称
 function findFontPostScriptName(fontName) {{
     if (!fontName) return null;
-    
-    var lowerName = fontName.toLowerCase();
+
+    var raw = String(fontName).replace(/^\\s+|\\s+$/g, '');
+    if (!raw) return null;
+
+    var targetFamily = raw;
+    var targetStyle = '';
+    var sepIdx = raw.indexOf('::');
+    if (sepIdx !== -1) {{
+        targetFamily = raw.substring(0, sepIdx).replace(/^\\s+|\\s+$/g, '');
+        targetStyle = raw.substring(sepIdx + 2).replace(/^\\s+|\\s+$/g, '');
+    }}
+
     var fonts = app.fonts;
-    
-    // 第一轮：精确匹配 PostScript 名称（不区分大小写）
-    for (var i = 0; i < fonts.length; i++) {{
-        if (fonts[i].postScriptName.toLowerCase() === lowerName) {{
-            return fonts[i].postScriptName;
-        }}
+
+    function normCompact(s) {{
+        return String(s || '').toLowerCase().replace(/[\\s_-]+/g, '');
     }}
-    
-    // 第二轮：精确匹配字体名称（不区分大小写）
-    for (var i = 0; i < fonts.length; i++) {{
-        if (fonts[i].name.toLowerCase() === lowerName) {{
-            return fonts[i].postScriptName;
+
+    function matchSingleFamily(fam, sty) {{
+        var lowerFam = String(fam || '').toLowerCase();
+        var lowerSty = String(sty || '').toLowerCase();
+        var compactFam = normCompact(fam);
+        var compactFull = lowerSty ? normCompact(fam + ' ' + sty) : compactFam;
+
+        if (lowerSty) {{
+            // 优先匹配精确的 family + style
+            for (var i = 0; i < fonts.length; i++) {{
+                if (fonts[i].family.toLowerCase() === lowerFam &&
+                    String(fonts[i].style || '').toLowerCase() === lowerSty) {{
+                    return fonts[i].postScriptName;
+                }}
+            }}
+            // 其次匹配规范化后的 name / postScriptName（如 NotoSansCJKsc-Medium）
+            for (var i = 0; i < fonts.length; i++) {{
+                if (normCompact(fonts[i].name) === compactFull ||
+                    normCompact(fonts[i].postScriptName) === compactFull) {{
+                    return fonts[i].postScriptName;
+                }}
+            }}
+            // 再次在同家族内模糊匹配 style
+            for (var i = 0; i < fonts.length; i++) {{
+                if (fonts[i].family.toLowerCase() === lowerFam &&
+                    (String(fonts[i].style || '').toLowerCase().indexOf(lowerSty) !== -1 ||
+                     fonts[i].postScriptName.toLowerCase().indexOf(lowerSty) !== -1)) {{
+                    return fonts[i].postScriptName;
+                }}
+            }}
         }}
-    }}
-    
-    // 第三轮：精确匹配字体家族名称（不区分大小写）
-    for (var i = 0; i < fonts.length; i++) {{
-        if (fonts[i].family.toLowerCase() === lowerName) {{
-            return fonts[i].postScriptName;
+
+        // 第一轮：精确匹配 PostScript 名称（不区分大小写）
+        for (var i = 0; i < fonts.length; i++) {{
+            if (fonts[i].postScriptName.toLowerCase() === lowerFam) {{
+                return fonts[i].postScriptName;
+            }}
         }}
-    }}
-    
-    // 第四轮：部分匹配（字体名称包含搜索词）
-    for (var i = 0; i < fonts.length; i++) {{
-        var psName = fonts[i].postScriptName.toLowerCase();
-        var name = fonts[i].name.toLowerCase();
-        var family = fonts[i].family.toLowerCase();
-        
-        if (psName.indexOf(lowerName) !== -1 || 
-            name.indexOf(lowerName) !== -1 || 
-            family.indexOf(lowerName) !== -1) {{
-            return fonts[i].postScriptName;
+
+        // 第二轮：精确匹配字体名称（不区分大小写）
+        for (var i = 0; i < fonts.length; i++) {{
+            if (fonts[i].name.toLowerCase() === lowerFam) {{
+                return fonts[i].postScriptName;
+            }}
         }}
-    }}
-    
-    // 第五轮：搜索词包含在字体名称中（反向匹配）
-    for (var i = 0; i < fonts.length; i++) {{
-        var psName = fonts[i].postScriptName.toLowerCase();
-        var name = fonts[i].name.toLowerCase();
-        var family = fonts[i].family.toLowerCase();
-        
-        if (lowerName.indexOf(psName) !== -1 || 
-            lowerName.indexOf(name) !== -1 || 
-            lowerName.indexOf(family) !== -1) {{
-            return fonts[i].postScriptName;
+
+        // 第三轮：精确匹配字体家族名称（不区分大小写）
+        for (var i = 0; i < fonts.length; i++) {{
+            if (fonts[i].family.toLowerCase() === lowerFam) {{
+                return fonts[i].postScriptName;
+            }}
         }}
+
+        // 第四轮：部分匹配（字体名称包含搜索词）
+        for (var i = 0; i < fonts.length; i++) {{
+            var psName = fonts[i].postScriptName.toLowerCase();
+            var name = fonts[i].name.toLowerCase();
+            var family = fonts[i].family.toLowerCase();
+
+            if (psName.indexOf(lowerFam) !== -1 ||
+                name.indexOf(lowerFam) !== -1 ||
+                family.indexOf(lowerFam) !== -1) {{
+                return fonts[i].postScriptName;
+            }}
+        }}
+
+        // 第五轮：搜索词包含在字体名称中（反向匹配）
+        for (var i = 0; i < fonts.length; i++) {{
+            var psName = fonts[i].postScriptName.toLowerCase();
+            var name = fonts[i].name.toLowerCase();
+            var family = fonts[i].family.toLowerCase();
+
+            if (lowerFam.indexOf(psName) !== -1 ||
+                lowerFam.indexOf(name) !== -1 ||
+                lowerFam.indexOf(family) !== -1) {{
+                return fonts[i].postScriptName;
+            }}
+        }}
+
+        return null;
     }}
-    
+
+    var familyCandidates = [targetFamily];
+    var lowerTarget = targetFamily.toLowerCase();
+    if (lowerTarget === 'noto sans cjk sc') {{
+        familyCandidates.push('Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN');
+    }} else if (lowerTarget === 'noto sans sc') {{
+        familyCandidates.push('Noto Sans CJK SC', 'Source Han Sans SC', 'Source Han Sans CN');
+    }}
+
+    for (var c = 0; c < familyCandidates.length; c++) {{
+        var matched = matchSingleFamily(familyCandidates[c], targetStyle);
+        if (matched) return matched;
+    }}
+
     return null;
 }}
 
@@ -557,8 +618,9 @@ def generate_text_layer_jsx(index: int, text_region, default_font: str, line_spa
     
     # 字体设置代码
     if default_font:
+        escaped_default_font = escape_jsx_string(default_font)
         font_setup_code = f"""// 查找字体的 PostScript 名称
-    var requestedFont{index} = '{default_font}';
+    var requestedFont{index} = '{escaped_default_font}';
     var fontPS{index} = findFontPostScriptName(requestedFont{index});
     
     if (!fontPS{index}) {{
@@ -698,7 +760,7 @@ def photoshop_export(output_file: str, ctx: Context, default_font: str = None, i
     """
     
     # 如果 default_font 是文件路径，提取字体名称
-    if default_font and (os.path.sep in default_font or '/' in default_font or default_font.endswith('.ttf') or default_font.endswith('.otf')):
+    if default_font and (os.path.sep in default_font or '/' in default_font or default_font.lower().endswith(('.ttf', '.otf', '.ttc'))):
         # 从路径中提取文件名（不含扩展名）作为字体名称
         font_basename = os.path.splitext(os.path.basename(default_font))[0]
         logger.warning(f"Detected a file path in default_font: {default_font}")

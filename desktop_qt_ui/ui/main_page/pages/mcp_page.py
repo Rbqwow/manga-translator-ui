@@ -42,6 +42,7 @@ from services.log_service import get_log_service
 from ui.theme import monospace_font
 from ui.widgets.toggle_switch import ToggleSwitch
 from ui.widgets.wheel_filter import NoWheelComboBox, install_wheel_filter
+from utils.font_fallback import install_safe_font_fallback_editor
 
 
 class McpPagePanel(QWidget):
@@ -432,6 +433,7 @@ class McpPagePanel(QWidget):
         self.log_view.setReadOnly(True)
         self.log_view.setUndoRedoEnabled(False)
         self.log_view.setFont(monospace_font(10))
+        install_safe_font_fallback_editor(self.log_view)
         self.log_view.setMinimumHeight(240)
         self.log_view.setMaximumBlockCount(self._MAX_LOG_LINES)
         self.log_view.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)

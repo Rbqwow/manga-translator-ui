@@ -27,6 +27,7 @@ from ui.secondary_pages.fluent_dialog import FluentSecondaryDialog
 from ui.theme import (
     monospace_font as _monospace_font,
 )
+from utils.font_fallback import install_safe_font_fallback_editor
 
 from manga_translator.utils.text_filter import (
     ensure_filter_list_exists,
@@ -137,6 +138,7 @@ class FilterListEditorDialog(FluentSecondaryDialog):
 
         self.contains_editor = PlainTextEdit(card)
         self.contains_editor.setFont(_monospace_font())
+        install_safe_font_fallback_editor(self.contains_editor)
         self.contains_editor.setTabStopDistance(28)
         self.contains_editor.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)
         self.contains_editor.setPlaceholderText(self._t("One rule per line"))
@@ -148,6 +150,7 @@ class FilterListEditorDialog(FluentSecondaryDialog):
 
         self.exact_editor = PlainTextEdit(card)
         self.exact_editor.setFont(_monospace_font())
+        install_safe_font_fallback_editor(self.exact_editor)
         self.exact_editor.setTabStopDistance(28)
         self.exact_editor.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)
         self.exact_editor.setPlaceholderText(self._t("One rule per line"))
@@ -199,6 +202,7 @@ class FilterListEditorDialog(FluentSecondaryDialog):
 
         self.raw_editor = PlainTextEdit(card)
         self.raw_editor.setFont(_monospace_font())
+        install_safe_font_fallback_editor(self.raw_editor)
         self.raw_editor.setTabStopDistance(28)
         self.raw_editor.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)
         self.raw_editor.setMinimumHeight(360)

@@ -11,12 +11,15 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
 import yaml
-from PyQt6.QtCore import QItemSelectionModel, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
+from PyQt6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QFontDatabase, QPalette, QSyntaxHighlighter, QTextCharFormat
 from PyQt6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QHeaderView,
     QMessageBox,
+    QStyle,
+    QStyleOptionViewItem,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -36,6 +39,16 @@ from qfluentwidgets import (
     ToolButton,
 )
 from ui.secondary_pages.themed_message_box import themed_question, themed_warning
+from qfluentwidgets.components.widgets.table_view import TableItemDelegate
+from utils.font_fallback import (
+    apply_safe_fallback_formats,
+    install_safe_font_fallback_line_edit,
+    is_safe_fallback_active,
+    make_no_fallback_font,
+    measure_fallback_text_size,
+    paint_fallback_runs,
+    single_font_for_text,
+)
 
 _RULE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rule-reader")
 
@@ -43,6 +56,112 @@ _RULE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rule
 def _rule_file_signature(path):
     stat = os.stat(path)
     return stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+class _RuleTableDelegate(TableItemDelegate):
+    """Paint status symbols as icons and resolve fallback glyphs safely."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._suppress_mixed_text_for_paint = False
+
+    @staticmethod
+    def _is_status_icon_cell(index, text: str) -> bool:
+        return index.column() in (0, 3) and text in ("✓", "✗")
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if self._is_status_icon_cell(index, option.text):
+            option.icon = (FIF.ACCEPT if option.text == "✓" else FIF.CLOSE).icon()
+            option.text = ""
+            option.decorationSize = QSize(14, 14)
+            option.decorationAlignment = Qt.AlignmentFlag.AlignCenter
+            option.features &= ~option.ViewItemFeature.HasDisplay
+            option.features |= option.ViewItemFeature.HasDecoration
+            return
+
+        if is_safe_fallback_active() and option.text:
+            single_font = single_font_for_text(option.text, option.font)
+            if single_font is not None:
+                option.font = single_font
+            else:
+                option.font = make_no_fallback_font(option.font)
+                if self._suppress_mixed_text_for_paint:
+                    option.text = ""
+                    option.features &= ~option.ViewItemFeature.HasDisplay
+
+    def paint(self, painter, option, index):
+        if not is_safe_fallback_active():
+            super().paint(painter, option, index)
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if not opt.text or single_font_for_text(opt.text, opt.font) is not None:
+            super().paint(painter, option, index)
+            return
+
+        self._suppress_mixed_text_for_paint = True
+        try:
+            super().paint(painter, option, index)
+        finally:
+            self._suppress_mixed_text_for_paint = False
+
+        opt.rect = opt.rect.adjusted(0, self.margin, 0, -self.margin)
+        style = opt.widget.style() if opt.widget is not None else QApplication.style()
+        text_rect = style.subElementRect(
+            QStyle.SubElement.SE_ItemViewItemText, opt, opt.widget
+        )
+        text_margin = (
+            style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, opt, opt.widget) + 1
+        )
+        text_rect = text_rect.adjusted(text_margin, 0, -text_margin, 0)
+
+        if not (opt.state & QStyle.StateFlag.State_Enabled):
+            color_group = QPalette.ColorGroup.Disabled
+        elif not (opt.state & QStyle.StateFlag.State_Active):
+            color_group = QPalette.ColorGroup.Inactive
+        else:
+            color_group = QPalette.ColorGroup.Active
+        color_role = (
+            QPalette.ColorRole.HighlightedText
+            if (opt.state & QStyle.StateFlag.State_Selected)
+            else QPalette.ColorRole.Text
+        )
+
+        painter.save()
+        try:
+            painter.setPen(opt.palette.color(color_group, color_role))
+            paint_fallback_runs(
+                painter,
+                text_rect,
+                opt.text,
+                opt.font,
+                opt.displayAlignment,
+                opt.textElideMode,
+            )
+        finally:
+            painter.restore()
+
+    def sizeHint(self, option, index):
+        if not is_safe_fallback_active():
+            return super().sizeHint(option, index)
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        base = super().sizeHint(opt, index)
+        if opt.text and single_font_for_text(opt.text, opt.font) is None:
+            text_size = measure_fallback_text_size(opt.text, opt.font)
+            return QSize(
+                max(base.width(), text_size.width() + 36),
+                max(base.height(), text_size.height() + 2 * self.margin),
+            )
+        return base
+
+    def createEditor(self, parent, option, index):
+        editor = super().createEditor(parent, option, index)
+        install_safe_font_fallback_line_edit(editor)
+        return editor
 
 
 def _fixed_width_font(size: int = 11) -> QFont:
@@ -62,14 +181,17 @@ class YamlHighlighter(QSyntaxHighlighter):
         if text.lstrip().startswith("#"):
             fmt = QTextCharFormat()
             fmt.setFontItalic(True)
-            self.setFormat(0, len(text), fmt)
-            return
+            self.setFormat(0, len(text.encode("utf-16-le")) // 2, fmt)
+        else:
+            colon_idx = text.find(":")
+            if colon_idx > 0 and not text.lstrip().startswith("-"):
+                fmt = QTextCharFormat()
+                fmt.setFontWeight(QFont.Weight.Bold)
+                self.setFormat(0, len(text[:colon_idx].encode("utf-16-le")) // 2, fmt)
 
-        colon_idx = text.find(":")
-        if colon_idx > 0 and not text.lstrip().startswith("-"):
-            fmt = QTextCharFormat()
-            fmt.setFontWeight(QFont.Weight.Bold)
-            self.setFormat(0, colon_idx, fmt)
+        doc = self.document()
+        if doc is not None:
+            apply_safe_fallback_formats(self, text, doc.defaultFont())
 
 
 class _UniqueKeyYamlLoader(yaml.SafeLoader):
@@ -296,6 +418,7 @@ class BaseYamlRuleEditorPanel(CardWidget):
         self.search = FluentLineEdit()
         self.search.setPlaceholderText(self._get_filter_placeholder())
         self.search.setClearButtonEnabled(True)
+        install_safe_font_fallback_line_edit(self.search)
 
         filter_layout.addWidget(self.filter_label)
         filter_layout.addWidget(self.search, 1)
@@ -344,7 +467,10 @@ class BaseYamlRuleEditorPanel(CardWidget):
         )
         self.raw_hint.setWordWrap(True)
         self.raw_editor = PlainTextEdit()
-        self.raw_editor.setFont(_fixed_width_font(10))
+        raw_font = _fixed_width_font(10)
+        if is_safe_fallback_active():
+            raw_font = make_no_fallback_font(raw_font)
+        self.raw_editor.setFont(raw_font)
         self.raw_editor.setLineWrapMode(PlainTextEdit.LineWrapMode.NoWrap)
         self.highlighter = YamlHighlighter(self.raw_editor.document())
 
@@ -415,6 +541,7 @@ class BaseYamlRuleEditorPanel(CardWidget):
 
     def _create_table(self) -> TableWidget:
         table = TableWidget()
+        table.setItemDelegate(_RuleTableDelegate(table))
         table.setColumnCount(self.COL_COUNT)
         table.setHorizontalHeaderLabels(self._get_header_labels())
         table.setSelectionBehavior(TableWidget.SelectionBehavior.SelectRows)
