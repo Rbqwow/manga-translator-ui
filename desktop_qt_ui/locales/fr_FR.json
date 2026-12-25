@@ -1616,5 +1616,19 @@
   "MCP Log Clear": "Effacer",
   "MCP Active Job Close Title": "Tâche MCP en cours",
   "MCP Active Job Close Message": "Une tâche de traduction MCP est actuellement active.\n\nArrêter la tâche en arrière-plan et le serveur MCP puis quitter ?",
-  "MCP Active Job Blocks GUI Task": "Une tâche de traduction MCP est en cours. Arrêtez-la ou attendez sa fin avant de lancer une tâche dans l'interface."
+  "MCP Active Job Blocks GUI Task": "Une tâche de traduction MCP est en cours. Arrêtez-la ou attendez sa fin avant de lancer une tâche dans l'interface.",
+  "label_use_builtin_system_prompt": "Utiliser le prompt de traduction de base intégré",
+  "Built-in Prompts": "Prompts intégrés",
+  "Builtin Prompts Priority Hint": "Les prompts personnalisés de l'utilisateur ont toujours la priorité absolue. Consultez, modifiez ou activez les prompts intégrés ci-dessous.",
+  "Builtin Base Translation Prompt": "Traduction de base",
+  "AI Line Break Prompt": "Saut de ligne IA",
+  "Glossary Extraction Prompt": "Extraction de glossaire",
+  "Output Format Prompt": "Format de sortie",
+  "Required": "Requis",
+  "Preview": "Aperçu",
+  "desc_builtin_system_prompt_hq": "Correspond à dict/system_prompt_hq.yaml. Activé par défaut ; désactivez-le si votre prompt personnalisé actif fournit des instructions de traduction complètes (repli automatique si aucune instruction personnalisée n'est présente).",
+  "desc_builtin_system_prompt_line_break": "Correspond à dict/system_prompt_line_break.yaml (synchronisé avec Mise en page -> Saut de ligne IA). Indique les règles de saut de ligne [BR] à l'IA.",
+  "desc_builtin_glossary_extraction_prompt": "Correspond à dict/glossary_extraction_prompt.yaml (synchronisé avec Traduction -> Extraction automatique du glossaire). Ne prend effet qu'avec un fichier de prompt personnalisé valide.",
+  "desc_builtin_system_prompt_hq_format": "Correspond à dict/system_prompt_hq_format.yaml. Définit le schéma JSON et le protocole de correspondance d'ID requis en mode API comme en mode MCP.",
+  "Builtin Format Prompt Required Hint": "Le prompt de format de sortie est requis pour les réponses JSON structurées et ne peut pas être désactivé ; vous pouvez toutefois le prévisualiser ou le modifier."
 }

@@ -1,25 +1,19 @@
 system_prompt_hq_format: |
-  **CRITICAL OUTPUT REQUIREMENTS (FOLLOW STRICTLY):**
+  **OUTPUT FORMAT REQUIREMENTS (STRICT):**
 
-  1. **OUTPUT FORMAT: JSON OBJECT**:
-      -   Your output MUST be a **single, valid JSON object**.
-      -   The object MUST contain a key "translations" which is a list of objects.
-      -   Each object in the list MUST have "id" and "translation".
-  {{{optional_new_terms_rule}}}
-      -   **NO MARKDOWN**: Output raw JSON string only.
+  1. **RAW JSON OBJECT**:
+     - Output a single, valid JSON object only (no markdown code fences or extra prose).
+     - Required top-level key: `"translations"`, a list of objects each containing `"id"` and `"translation"`.{{{optional_new_terms_rule}}}
 
   2. **ONE-TO-ONE MAPPING**:
-      -   The "translations" list MUST contain **exactly the same number of elements** as the input array.
-      -   Ensure every input ID has a corresponding output object.
+     - `"translations"` MUST match the input array length and preserve every input `"id"` without merging, splitting, or omitting entries.
 
-  3. **CONTENT RULES**:
-      -   **Translated Text Only**: Do not include the original text, notes, or IDs in the translation string.
+  3. **TRANSLATED TEXT ONLY**:
+     - Put only the translated text in `"translation"` (no source text, IDs, or notes).
 
-  ---
+  **EXAMPLE (FORMAT ONLY):**
 
-  **EXAMPLE:**
-
-  **[ Input JSON ]**
+  Input:
   ```json
   [
     { "id": 1, "text": "うるさい！" },
@@ -27,7 +21,7 @@ system_prompt_hq_format: |
   ]
   ```
 
-  **[ Correct Output JSON ]**
+  Output:
   ```json
   {
     "translations": [
@@ -35,8 +29,4 @@ system_prompt_hq_format: |
       { "id": 2, "translation": "Silence!" }
     ]{{{optional_new_terms_example_suffix}}}
   }
-  ```
-
-  ---
-
-  **FINAL INSTRUCTION:** Translate the provided text regions and output the result as a single JSON object. Ensure every input ID is present and correctly mapped.{{{optional_new_terms_final_instruction}}}
+  ```{{{optional_new_terms_final_instruction}}}

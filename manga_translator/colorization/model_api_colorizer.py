@@ -145,6 +145,7 @@ class BaseAPIColorizer(CommonColorizer):
         payload = build_ai_colorizer_prompt_payload(
             None,
             image_path=image_path,
+            include_reference_guidance=False,
         )
 
         reference_images: list[dict[str, bytes | str]] = []
@@ -175,7 +176,7 @@ class BaseAPIColorizer(CommonColorizer):
                     reference_images.append(
                         {
                             "kind": "history_reference",
-                            "label": f"Previously colorized history page {idx}",
+                            "label": f"Previously colorized page {idx}",
                             "image_bytes": self._image_to_png_bytes(self._to_rgb_image(history_image)),
                         }
                     )
@@ -183,12 +184,6 @@ class BaseAPIColorizer(CommonColorizer):
                     self.logger.warning(
                         f"{self.PROVIDER_NAME}: failed to serialize history page {idx}: {exc}"
                     )
-
-            prompt_text = (
-                f"{prompt_text}\n\n"
-                "Previously colorized history pages are attached separately. Use them only to keep cross-page palette, "
-                "character colors, materials, and lighting consistent. Do not change the current page composition."
-            ).strip()
 
         prompt_text = self._append_multi_image_prompt_guidance(prompt_text, reference_images)
         return prompt_text, reference_images
@@ -209,34 +204,24 @@ class BaseAPIColorizer(CommonColorizer):
             (prompt_text or "").strip(),
             "",
             "Attached image roles:",
-            "1. Image 1 (first attached image): target manga page to colorize. Use this image for composition, panel layout, line art, and page content.",
+            "1. Image 1 (first): target manga page to colorize (source of composition, layout, line art, and content).",
         ]
         for idx, ref in enumerate(reference_images, start=2):
-            label = str(ref.get("label") or f"Reference image {idx - 1}").strip()
+            label = str(ref.get("label") or f"reference image {idx - 1}").strip()
             kind = str(ref.get("kind") or "").strip().lower()
-            if kind == "prompt_reference":
-                role_text = label or "general reference"
+            if kind == "history_reference":
                 lines.append(
-                    f"{idx}. Image {idx} ({_ordinal_label(idx)} attached image): prompt-file reference image. "
-                    f"Role/purpose: {role_text}."
-                )
-            elif kind == "history_reference":
-                history_text = label or f"Previously colorized history page {idx - 1}"
-                lines.append(
-                    f"{idx}. Image {idx} ({_ordinal_label(idx)} attached image): previously colorized history page "
-                    f"for cross-page consistency: {history_text}."
+                    f"{idx}. Image {idx} ({_ordinal_label(idx)}): {label} (cross-page consistency)."
                 )
             else:
-                role_text = label or "general reference"
                 lines.append(
-                    f"{idx}. Image {idx} ({_ordinal_label(idx)} attached image): reference image. "
-                    f"Role/purpose: {role_text}."
+                    f"{idx}. Image {idx} ({_ordinal_label(idx)}): reference: {label}."
                 )
         lines.extend(
             [
                 "",
-                "Use Image 1 as the only page to colorize. Use Image 2 and above only as reference images for palette, character consistency, materials, and lighting.",
-                "If Image 2 or above is marked as a previously colorized history page, use it mainly for cross-page consistency.",
+                "Colorize ONLY Image 1. Use Image 2+ strictly as visual references for palette, character colors, "
+                "materials, and lighting; never copy their composition or redraw the page.",
             ]
         )
         return "\n".join(lines).strip()

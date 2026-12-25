@@ -12,14 +12,19 @@ LEGACY_AI_RENDERER_PROMPTS = (
     "borders, perspective, and reading order. Translate and render every provided item, "
     "including sound effects and onomatopoeia. Do not invent extra text. Return only the final "
     "rendered image.",
-)
-
-DEFAULT_AI_RENDERER_PROMPT = (
     "For each provided translation, locate the matching original text on the manga page, "
     "erase the original text completely, and render the translation in its place. For any "
     "remaining untranslated text (such as missed bubbles, sound effects, or furigana/rubi characters), "
     "erase it, translate it, and render the translation. Preserve all artwork and page layout. "
-    "Return only the rendered image."
+    "Return only the rendered image.",
+)
+
+DEFAULT_AI_RENDERER_PROMPT = (
+    "For each provided translation, locate its matching original text on the manga page, "
+    "completely erase the original text, and typeset the translation in its place following the given direction. "
+    "For any remaining untranslated text (missed bubbles, sound effects, or furigana/ruby), "
+    "erase and replace it with a natural translation in the same target language. "
+    "Preserve all artwork and page layout, and return only the rendered image."
 )
 
 DEFAULT_AI_RENDERER_PROMPT_PATH = os.path.join("dict", "ai_renderer_prompt.yaml").replace("\\", "/")
