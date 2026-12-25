@@ -1,5 +1,7 @@
+import contextlib
 import functools
 import os
+import threading
 from typing import BinaryIO, Callable, List, Optional, Tuple
 
 import cv2
@@ -371,6 +373,53 @@ def get_filename_from_url(url: str, default: str = '') -> str:
         return m.group(1)
     return default
 
+class DownloadCancelledError(Exception):
+    """Raised when an active model download is cancelled by the caller."""
+
+
+_DOWNLOAD_HOOKS = threading.local()
+
+
+@contextlib.contextmanager
+def download_progress_context(
+    progress_cb: Optional[Callable[[str, int, int, float], None]] = None,
+    stage_cb: Optional[Callable[[str, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+):
+    """Bind optional per-thread download progress/stage/cancel hooks."""
+    prev_progress = getattr(_DOWNLOAD_HOOKS, 'progress_cb', None)
+    prev_stage = getattr(_DOWNLOAD_HOOKS, 'stage_cb', None)
+    prev_cancel = getattr(_DOWNLOAD_HOOKS, 'cancel_check', None)
+    _DOWNLOAD_HOOKS.progress_cb = progress_cb
+    _DOWNLOAD_HOOKS.stage_cb = stage_cb
+    _DOWNLOAD_HOOKS.cancel_check = cancel_check
+    try:
+        yield
+    finally:
+        _DOWNLOAD_HOOKS.progress_cb = prev_progress
+        _DOWNLOAD_HOOKS.stage_cb = prev_stage
+        _DOWNLOAD_HOOKS.cancel_check = prev_cancel
+
+
+def is_download_cancelled() -> bool:
+    cancel_check = getattr(_DOWNLOAD_HOOKS, 'cancel_check', None)
+    if callable(cancel_check):
+        try:
+            return bool(cancel_check())
+        except Exception:
+            return False
+    return False
+
+
+def notify_download_stage(stage: str, detail: str = '') -> None:
+    stage_cb = getattr(_DOWNLOAD_HOOKS, 'stage_cb', None)
+    if callable(stage_cb):
+        try:
+            stage_cb(stage, detail)
+        except Exception:
+            pass
+
+
 def download_url_with_progressbar(url: str, path: str, min_speed_kbps: float = 100, speed_check_interval: int = 10, timeout: int = 30):
     """
     下载文件并显示进度条
@@ -382,11 +431,19 @@ def download_url_with_progressbar(url: str, path: str, min_speed_kbps: float = 1
         speed_check_interval: 速度检查间隔（秒）
         timeout: 连接超时时间（秒）
     """
+    if is_download_cancelled():
+        raise DownloadCancelledError('Download cancelled by user')
+
     if os.path.basename(path) in ('.', '') or os.path.isdir(path):
         new_filename = get_filename_from_url(url)
         if not new_filename:
             raise Exception('Could not determine filename')
         path = os.path.join(path, new_filename)
+
+    display_name = os.path.basename(path)
+    if display_name.endswith('.part'):
+        display_name = display_name[:-5]
+    notify_download_stage('downloading', display_name)
 
     headers = {}
     downloaded_size = 0
@@ -407,7 +464,9 @@ def download_url_with_progressbar(url: str, path: str, min_speed_kbps: float = 1
             r = requests.get(url, stream=True, allow_redirects=True, timeout=timeout)
             downloaded_size = 0
     total = int(r.headers.get('content-length', 0))
-    chunk_size = 1024
+    total_expected = (total + downloaded_size) if total > 0 else 0
+    chunk_size = 65536
+    progress_cb = getattr(_DOWNLOAD_HOOKS, 'progress_cb', None)
 
     progress_stream = next(
         (stream for stream in (sys.stderr, sys.stdout) if callable(getattr(stream, 'write', None))),
@@ -415,47 +474,78 @@ def download_url_with_progressbar(url: str, path: str, min_speed_kbps: float = 1
     )
 
     if r.ok:
+        import time
+
+        if callable(progress_cb):
+            try:
+                progress_cb(display_name, downloaded_size, total_expected, 0.0)
+            except Exception:
+                pass
+
         with tqdm.tqdm(
             desc=os.path.basename(path),
             initial=downloaded_size,
             total=total+downloaded_size,
             unit='iB',
             unit_scale=True,
-            unit_divisor=chunk_size,
+            unit_divisor=1024,
             file=progress_stream,
             disable=progress_stream is None,
         ) as bar:
             with open(path, 'ab' if downloaded_size else 'wb') as f:
                 
                 # 速度监控变量
-                import time
                 last_check_time = time.time()
                 last_check_size = downloaded_size
+                last_cb_time = last_check_time
+                last_cb_size = downloaded_size
                 
-                for data in r.iter_content(chunk_size=chunk_size):
-                    size = f.write(data)
-                    bar.update(size)
-                    downloaded_size += size
+                try:
+                    for data in r.iter_content(chunk_size=chunk_size):
+                        if is_download_cancelled():
+                            raise DownloadCancelledError('Download cancelled by user')
+                        if not data:
+                            continue
+                        size = f.write(data)
+                        bar.update(size)
+                        downloaded_size += size
 
-                    
-                    # 速度检查：每隔一定时间检查一次下载速度
-                    current_time = time.time()
-                    elapsed = current_time - last_check_time
-                    if elapsed >= speed_check_interval:
-                        downloaded_in_interval = downloaded_size - last_check_size
-                        speed_kbps = (downloaded_in_interval / 1024) / elapsed
-                        
-                        # 如果速度太慢，抛出异常以切换到备用链接
-                        if speed_kbps < min_speed_kbps:
-                            r.close()
-                            raise Exception(
-                                f'Download speed too slow: {speed_kbps:.1f} KB/s '
-                                f'(minimum required: {min_speed_kbps} KB/s)'
-                            )
-                        
-                        # 更新检查点
-                        last_check_time = current_time
-                        last_check_size = downloaded_size
+                        current_time = time.time()
+                        if callable(progress_cb) and (current_time - last_cb_time) >= 0.12:
+                            cb_elapsed = max(current_time - last_cb_time, 1e-6)
+                            cb_speed = (downloaded_size - last_cb_size) / cb_elapsed
+                            try:
+                                progress_cb(display_name, downloaded_size, total_expected, cb_speed)
+                            except Exception:
+                                pass
+                            last_cb_time = current_time
+                            last_cb_size = downloaded_size
+
+                        # 速度检查：每隔一定时间检查一次下载速度
+                        elapsed = current_time - last_check_time
+                        if elapsed >= speed_check_interval:
+                            downloaded_in_interval = downloaded_size - last_check_size
+                            speed_kbps = (downloaded_in_interval / 1024) / elapsed
+                            
+                            # 如果速度太慢，抛出异常以切换到备用链接
+                            if speed_kbps < min_speed_kbps:
+                                r.close()
+                                raise Exception(
+                                    f'Download speed too slow: {speed_kbps:.1f} KB/s '
+                                    f'(minimum required: {min_speed_kbps} KB/s)'
+                                )
+                            
+                            # 更新检查点
+                            last_check_time = current_time
+                            last_check_size = downloaded_size
+                finally:
+                    r.close()
+
+        if callable(progress_cb):
+            try:
+                progress_cb(display_name, downloaded_size, max(total_expected, downloaded_size), 0.0)
+            except Exception:
+                pass
         
         # 检查下载的文件内容，如果小文件实际是 HTML 错误页才判定失败。
         # 模型仓库里可能存在合法的小 JSON/YAML 配置文件（例如 100 多字节）。
@@ -467,6 +557,7 @@ def download_url_with_progressbar(url: str, path: str, min_speed_kbps: float = 1
                 os.remove(path)
                 raise Exception(f'Downloaded file looks like an HTML error page ({final_size} bytes): "{url}"')
     else:
+        r.close()
         raise Exception(f'Couldn\'t resolve url: "{url}" (Error: {r.status_code})')
 
 def prompt_yes_no(query: str, default: bool = None) -> bool:

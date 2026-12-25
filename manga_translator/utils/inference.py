@@ -12,9 +12,12 @@ from functools import cached_property
 from ..config import TranslatorConfig
 from .generic import (
     BASE_PATH,
+    DownloadCancelledError,
     download_url_with_progressbar,
     get_digest,
     get_filename_from_url,
+    is_download_cancelled,
+    notify_download_stage,
     prompt_yes_no,
     replace_prefix,
 )
@@ -174,6 +177,8 @@ class ModelWrapper(ABC):
                     print(f' -- Downloading: "{current_url}"')
                 download_url_with_progressbar(current_url, path)
                 return  # Success, exit
+            except DownloadCancelledError:
+                raise
             except Exception as e:
                 if i < len(urls) - 1:
                     print(f' -- Download failed: {e}')
@@ -184,6 +189,10 @@ class ModelWrapper(ABC):
 
     async def _verify_file(self, sha256_pre_calculated: str, path: str):
         print(f' -- Verifying: "{path}"')
+        display_name = os.path.basename(path)
+        if display_name.endswith('.part'):
+            display_name = display_name[:-5]
+        notify_download_stage('verifying', display_name)
         sha256_calculated = get_digest(path).lower()
         sha256_pre_calculated = sha256_pre_calculated.lower()
 
@@ -224,6 +233,8 @@ class ModelWrapper(ABC):
         '''
         print(f'\nDownloading models into {self.model_dir}\n')
         for map_key, mapping in self._MODEL_MAPPING.items():
+            if is_download_cancelled():
+                raise DownloadCancelledError('Download cancelled by user')
             if self._check_downloaded_map(map_key):
                 print(f' -- Skipping {map_key} as it\'s already downloaded')
                 continue
@@ -265,6 +276,7 @@ class ModelWrapper(ABC):
             if is_archive:
                 extracted_path = os.path.join(os.path.dirname(download_path), 'extracted')
                 print(' -- Extracting files')
+                notify_download_stage('extracting', os.path.basename(download_path))
                 
                 try:
                     # 处理 .7z 格式

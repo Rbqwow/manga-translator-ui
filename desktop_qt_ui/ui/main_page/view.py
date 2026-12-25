@@ -27,6 +27,7 @@ from ui.main_page.pages.about_page import (
 from ui.main_page.pages.batch_edit_page import create_batch_edit_page
 from ui.main_page.pages.env_page import create_env_page
 from ui.main_page.pages.mcp_page import create_mcp_page
+from ui.main_page.pages.model_manager_page import create_model_manager_page
 from ui.main_page.pages.prompt_page import create_prompt_page
 from ui.main_page.pages.replacements_page import create_replacements_page
 from ui.main_page.pages.rich_text_rules_page import create_rich_text_rules_page
@@ -94,6 +95,7 @@ class MainView(QObject):
     _create_rich_text_rules_page = create_rich_text_rules_page
     _create_batch_edit_page = create_batch_edit_page
     _create_mcp_page = create_mcp_page
+    _create_model_manager_page = create_model_manager_page
     update_progress = main_view_runtime.update_progress
     reset_progress = main_view_runtime.reset_progress
 
@@ -163,11 +165,13 @@ class MainView(QObject):
         self.rich_text_rules_page = self._create_rich_text_rules_page()
         self.batch_edit_page = self._create_batch_edit_page()
         self.mcp_page = self._create_mcp_page()
+        self.model_manager_page = self._create_model_manager_page()
         self.page_widgets = {
             "translation": self.translation_interface,
             "settings": self.settings_page,
             "about": self.about_page,
             "env": self.env_page,
+            "models": self.model_manager_page,
             "prompts": self.prompt_page,
             "replacements": self.replacements_page,
             "rich_text_rules": self.rich_text_rules_page,
@@ -319,6 +323,8 @@ class MainView(QObject):
             self.batch_edit_panel.apply_theme()
         if hasattr(self, "mcp_panel") and self.mcp_panel:
             self.mcp_panel.apply_theme()
+        if hasattr(self, "model_manager_panel") and self.model_manager_panel:
+            self.model_manager_panel.apply_theme()
         if hasattr(self, "settings_page") and self.settings_page:
             self.settings_page.update()
         self._refresh_api_slot_status_styles()
@@ -330,6 +336,8 @@ class MainView(QObject):
         main_view_dynamic.set_parameters(self, config)
         if hasattr(self, "mcp_panel") and self.mcp_panel:
             self.mcp_panel.sync_from_config(config)
+        if hasattr(self, "model_manager_panel") and self.model_manager_panel:
+            self.model_manager_panel.refresh()
         if hasattr(self, "about_page"):
             from ui.main_page.pages.about_page import sync_about_preferences_from_config
 
@@ -603,6 +611,8 @@ class MainView(QObject):
             self.batch_edit_panel.refresh_ui_texts()
         if hasattr(self, "mcp_panel") and self.mcp_panel:
             self.mcp_panel.refresh_ui_texts()
+        if hasattr(self, "model_manager_panel") and self.model_manager_panel:
+            self.model_manager_panel.refresh_ui_texts()
 
     def _clear_dynamic_settings(self):
         """清理所有动态创建的设置控件。"""

@@ -157,6 +157,12 @@ class MainWindow(FluentWindow):
             ),
             ("env", self.main_view.env_page, FIF.CONNECT, self._t("API Management")),
             (
+                "models",
+                self.main_view.model_manager_page,
+                FIF.CLOUD_DOWNLOAD,
+                self._t("Model Management"),
+            ),
+            (
                 "prompts",
                 self.main_view.prompt_page,
                 FIF.DOCUMENT,
@@ -268,6 +274,9 @@ class MainWindow(FluentWindow):
         elif page_key == "mcp":
             if hasattr(self.main_view, "mcp_panel"):
                 self.main_view.mcp_panel.refresh_status()
+        elif page_key == "models":
+            if hasattr(self.main_view, "model_manager_panel"):
+                self.main_view.model_manager_panel.refresh()
 
     def _ensure_editor_initialized(self):
         if self.editor_view is not None:
@@ -989,6 +998,7 @@ class MainWindow(FluentWindow):
             "settings": self._t("Settings"),
             "about": self._t("About Application"),
             "env": self._t("API Management"),
+            "models": self._t("Model Management"),
             "prompts": self._t("Prompt Management"),
             "replacements": self._t("Replacement Rules"),
             "rich_text_rules": self._t("Rich Text Rules"),
@@ -1058,6 +1068,8 @@ class MainWindow(FluentWindow):
                 self.main_view.batch_edit_panel.shutdown()
             if hasattr(self.main_view, "mcp_panel"):
                 self.main_view.mcp_panel.shutdown()
+            if hasattr(self.main_view, "model_manager_panel"):
+                self.main_view.model_manager_panel.shutdown()
         if self.editor_logic is not None:
             self.editor_logic.shutdown()
         if hasattr(self, "mcp_service") and self.mcp_service is not None:

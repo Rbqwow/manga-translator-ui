@@ -98,6 +98,15 @@ async def cleanup_model_caches(unload_models: bool = False) -> int:
             module._default_detector = None
             cleanup_count += 1
 
+    # HanLP Chinese semantic line-breaking models are cached at module level.
+    hanlp_module = sys.modules.get('manga_translator.rendering.chinese_linebreak')
+    if hanlp_module is not None and hasattr(hanlp_module, 'unload_chinese_linebreak_models'):
+        try:
+            if hanlp_module.unload_chinese_linebreak_models():
+                cleanup_count += 1
+        except Exception:
+            logger.warning('Failed to unload HanLP linebreak models', exc_info=True)
+
     gc.collect()
     return cleanup_count
 

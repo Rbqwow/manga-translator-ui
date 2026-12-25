@@ -139,6 +139,21 @@ def chinese_linebreak_models_available() -> bool:
     return True
 
 
+def unload_chinese_linebreak_models() -> bool:
+    """Release cached HanLP tokenizer/parser instances and reset load flags."""
+    global _tokenizer, _parser, _load_failed, _missing_models_logged, _download_checked
+    released = False
+    with _load_lock:
+        if _tokenizer is not None or _parser is not None:
+            released = True
+        _tokenizer = None
+        _parser = None
+        _load_failed = False
+        _missing_models_logged = False
+        _download_checked = False
+    return released
+
+
 def _get_models() -> Optional[tuple[Any, Any]]:
     global _tokenizer, _parser, _load_failed, _missing_models_logged
     if _load_failed:

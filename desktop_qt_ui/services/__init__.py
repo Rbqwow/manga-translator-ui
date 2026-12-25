@@ -18,6 +18,7 @@ from .history_service import EditorStateManager as HistoryService
 from .i18n_service import I18nManager, setup_i18n
 from .log_service import LogService, setup_logging
 from .mcp_service import McpService
+from .model_manager_service import ModelManagerService
 from .ocr_service import OcrService
 from .preset_service import PresetService
 from .render_parameter_service import RenderParameterService
@@ -114,6 +115,12 @@ class ServiceContainer:
                 config_service=self.services.get('config'),
                 file_service=self.services.get('file'),
             )
+            self.services['model_manager'] = ModelManagerService(
+                root_dir=self.root_dir,
+                config_service=self.services.get('config'),
+                state_manager=self.services.get('state'),
+                mcp_service=self.services.get('mcp'),
+            )
 
             
         except Exception as e:
@@ -158,6 +165,7 @@ class ServiceContainer:
         """关闭所有服务"""
         
         shutdown_steps = [
+            ("model_manager", ("shutdown",)),
             ("mcp", ("shutdown",)),
             ("async", ("shutdown",)),
             ("resource_manager", ("cleanup_all", "shutdown", "cleanup")),
@@ -272,6 +280,11 @@ class ServiceManager:
     def get_mcp_service(cls) -> Optional[McpService]:
         """获取 MCP 服务"""
         return cls.get_service('mcp')
+
+    @classmethod
+    def get_model_manager_service(cls) -> Optional[ModelManagerService]:
+        """获取本地模型管理服务"""
+        return cls.get_service('model_manager')
     
     @classmethod
     def shutdown(cls):
@@ -339,6 +352,10 @@ def get_preset_service() -> Optional[PresetService]:
 def get_mcp_service() -> Optional[McpService]:
     """获取 MCP 服务的便捷函数"""
     return ServiceManager.get_mcp_service()
+
+def get_model_manager_service() -> Optional[ModelManagerService]:
+    """获取本地模型管理服务的便捷函数"""
+    return ServiceManager.get_model_manager_service()
 
 def shutdown_services():
     """关闭服务的便捷函数"""
