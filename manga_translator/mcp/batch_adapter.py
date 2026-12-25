@@ -272,15 +272,27 @@ async def load_job_guidelines_and_glossary(
         line_break_prompt_json=getattr(temp_ctx, "line_break_prompt_json", None),
         extract_glossary=effective_extract_glossary,
         use_builtin_system_prompt=use_builtin_system_prompt,
+        include_output_format_prompt=False,
     )
-    mcp_note = (
-        "\n\n[MCP Submission Note]\n"
-        "When running under MCP, submit all translated items via the "
-        "`submit_translation_batch(job_id, batch_id, translations, new_terms=...)` tool arguments "
-        "(and pass extracted glossary entries in `new_terms` when enabled) rather than outputting raw JSON code blocks. "
-        "Run silently without printing translated lines or mid-job progress updates to the user."
-    )
-    guidelines = f"{guidelines.rstrip()}{mcp_note}" if guidelines else mcp_note.strip()
+    mcp_submission_lines = [
+        "**MCP SUBMISSION FORMAT:**",
+        (
+            "- Submit translations via `submit_translation_batch(job_id, batch_id, translations, "
+            "new_terms=..., return_next=...)`."
+            if effective_extract_glossary
+            else "- Submit translations via `submit_translation_batch(job_id, batch_id, translations, return_next=...)`."
+        ),
+        (
+            '- `translations` must contain one `{"id": <int>, "translation": "<str>"}` entry per input region, '
+            "preserving every input `id` 1-to-1 with translated text only."
+        ),
+    ]
+    if effective_extract_glossary:
+        mcp_submission_lines.append(
+            "- Pass extracted proper nouns in `new_terms` following the glossary extraction schema above."
+        )
+    mcp_note = "\n".join(mcp_submission_lines)
+    guidelines = f"{guidelines.rstrip()}\n\n---\n\n{mcp_note}" if guidelines else mcp_note
 
     custom_json = custom_prompt_json or {}
     raw_glossary = custom_json.get("glossary") if isinstance(custom_json, dict) else {}
@@ -431,6 +443,13 @@ async def preprocess_page(
     return ctx
 
 
+def _resolve_region_count(region: Any) -> int:
+    """Resolve line/column count for a text region, honoring estimated_line_count on block detectors."""
+    from manga_translator.translators.common import CommonTranslator
+
+    return CommonTranslator._resolve_region_line_count(region)
+
+
 def build_page_region_items(
     ctx: Any,
     start_order: int,
@@ -447,11 +466,7 @@ def build_page_region_items(
         region_id = start_order + offset
         text_order.append(region_id)
 
-        raw_lines = getattr(region, "lines", None)
-        try:
-            region_count = max(int(len(raw_lines)), 1) if raw_lines is not None else 1
-        except TypeError:
-            region_count = 1
+        region_count = _resolve_region_count(region)
 
         raw_prob = getattr(region, "prob", 1.0)
         try:
@@ -778,8 +793,7 @@ async def validate_batch_translations(
     missing_ids = [rid for rid in expected_ids if rid not in submitted_map]
     for rid in missing_ids:
         region = next(r for r_id, r, _p in expected_items if r_id == rid)
-        raw_lines = getattr(region, "lines", None)
-        region_count = max(int(len(raw_lines)), 1) if raw_lines is not None else 1
+        region_count = _resolve_region_count(region)
         errors.append(
             ValidationErrorItem(
                 id=rid,
@@ -814,8 +828,7 @@ async def validate_batch_translations(
     if not br_ok:
         if retry_count < max_br_retries:
             for rid, region, _page in expected_items:
-                raw_lines = getattr(region, "lines", None)
-                region_count = max(int(len(raw_lines)), 1) if raw_lines is not None else 1
+                region_count = _resolve_region_count(region)
                 trans_val = cleaned_map[rid]
                 if region_count >= 2 and not re.search(r"(\[BR\]|【BR】|<br\s*/?>)", trans_val, flags=re.IGNORECASE):
                     errors.append(

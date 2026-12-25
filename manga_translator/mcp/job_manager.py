@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 import logging
@@ -326,7 +326,7 @@ class McpTranslationJob:
         self.batch_size = max(1, int(getattr(translator, "batch_size", 3) or 3))
         self.context_size = max(0, int(getattr(translator, "context_size", 0) or 0))
         self.batch_concurrent = bool(getattr(translator, "batch_concurrent", True))
-        self.max_parallel_batches = max(1, min(4, int(self.mcp_settings.get("max_parallel_batches", 3) or 3)))
+        self.max_parallel_batches = max(1, min(32, int(self.mcp_settings.get("max_parallel_batches", 3) or 3)))
         self.lease_timeout_seconds = max(0.05, float(self.mcp_settings.get("lease_timeout_seconds", 180) or 180))
         self.image_delivery = str(self.mcp_settings.get("image_delivery", "auto") or "auto")
         self.inline_image_budget_mb = float(self.mcp_settings.get("inline_image_budget_mb", 2.0) or 2.0)
@@ -386,6 +386,16 @@ class McpTranslationJob:
         self._batch_order: List[str] = []
         self._batch_seq = 0
         self._render_queue: List[int] = []
+
+        # MCP-aware ETA telemetry: tracks active-lease commit throughput (immune to Agent
+        # idle gaps and cold starts) separately from local per-page render duration.
+        self._started_at: float = time.monotonic()
+        self._finished_at: Optional[float] = None
+        self._active_lease_seconds: float = 0.0
+        self._active_lease_since: Optional[float] = None
+        self._last_commit_active_seconds: float = 0.0
+        self._commit_window: deque[Tuple[float, int]] = deque(maxlen=5)
+        self._render_window: deque[float] = deque(maxlen=10)
 
         # Out-of-order safe cross-page context history keyed by source_order.
         self._translation_history: Dict[int, List[Dict[str, Any]]] = {}
@@ -522,6 +532,113 @@ class McpTranslationJob:
             return
         self._cleanup_page_ctx_now_locked(page)
 
+    def _sync_active_lease_clock_locked(self, now: Optional[float] = None) -> float:
+        """Advance or pause active-lease wall time based on whether any delivered batch is currently leased."""
+        ts = time.monotonic() if now is None else now
+        has_leased = (
+            not self._finalized
+            and not self.cancel_event.is_set()
+            and any(b.status == "LEASED" and not b.preparing for b in self._batches.values())
+        )
+        if has_leased:
+            if self._active_lease_since is None:
+                self._active_lease_since = ts
+            return self._active_lease_seconds + max(0.0, ts - self._active_lease_since)
+        if self._active_lease_since is not None:
+            self._active_lease_seconds += max(0.0, ts - self._active_lease_since)
+            self._active_lease_since = None
+        return self._active_lease_seconds
+
+    def _reset_idle_lease_baseline_locked(self, now: Optional[float] = None) -> None:
+        """Discard wasted lease time when a lease ends without a commit and no other batch is leased."""
+        active_now = self._sync_active_lease_clock_locked(now)
+        if self._active_lease_since is None:
+            self._last_commit_active_seconds = active_now
+
+    def _compute_eta_metrics_locked(
+        self,
+        now: Optional[float] = None,
+        *,
+        ready_count: int,
+        leased_count: int,
+    ) -> Tuple[float, Optional[float], Optional[float], str]:
+        """Compute (elapsed_seconds, eta_seconds, avg_seconds_per_page, eta_state) for MCP status."""
+        ts = time.monotonic() if now is None else now
+        end_ts = self._finished_at if self._finished_at is not None else ts
+        elapsed_seconds = round(max(0.0, end_ts - self._started_at), 1)
+
+        if self._finalized or self.status in ("completed", "completed_with_errors", "cancelled", "failed"):
+            rendered_ok = sum(1 for p in self.pages if p.rendered and not p.failed)
+            overall_avg = round(elapsed_seconds / rendered_ok, 1) if rendered_ok > 0 else None
+            return elapsed_seconds, 0.0, overall_avg, "done"
+
+        active_now = self._sync_active_lease_clock_locked(ts)
+        remaining_to_commit = sum(
+            1 for p in self.pages if not p.committed and not p.is_textless and not p.failed
+        )
+        remaining_to_render = sum(1 for p in self.pages if not p.rendered and not p.failed)
+
+        # Phase B: all translatable batches have been committed (or all pages were textless);
+        # only local GPU inpainting / Qt rendering tail remains.
+        if remaining_to_commit <= 0:
+            if remaining_to_render <= 0:
+                return elapsed_seconds, 0.0, None, "finalizing_render"
+            if self._render_window:
+                avg_render = sum(self._render_window) / len(self._render_window)
+                return (
+                    elapsed_seconds,
+                    round(max(0.0, avg_render * remaining_to_render), 1),
+                    round(avg_render, 1),
+                    "finalizing_render",
+                )
+            return elapsed_seconds, None, None, "finalizing_render"
+
+        # Phase A: translatable pages still remain for external MCP Agent(s).
+        has_commit_samples = bool(self._commit_window)
+        avg_commit: Optional[float] = None
+        if has_commit_samples:
+            total_dt = sum(dt for dt, _ in self._commit_window)
+            total_pages = sum(cnt for _, cnt in self._commit_window)
+            if total_pages > 0:
+                avg_commit = total_dt / total_pages
+
+        # Batches are queued READY but no Agent holds an active lease -> pause ETA honestly.
+        if ready_count > 0 and leased_count == 0:
+            return (
+                elapsed_seconds,
+                None,
+                round(avg_commit, 1) if avg_commit is not None else None,
+                "waiting_agent",
+            )
+
+        if avg_commit is None:
+            return elapsed_seconds, None, None, "waiting_first_batch"
+
+        commit_eta = avg_commit * remaining_to_commit
+        # Smooth in-flight countdown for currently leased batches (capped at 85% of leased work
+        # so the timer ticks down smoothly without hitting zero prematurely).
+        in_flight_elapsed = max(0.0, active_now - self._last_commit_active_seconds)
+        leased_pages = sum(
+            len(b.page_indices)
+            for b in self._batches.values()
+            if b.status == "LEASED" and not b.preparing
+        )
+        if in_flight_elapsed > 0.0 and leased_pages > 0:
+            credit_cap = avg_commit * leased_pages * 0.85
+            commit_eta = max(avg_commit * 0.15, commit_eta - min(in_flight_elapsed, credit_cap))
+
+        render_tail = 0.0
+        if self._render_window and remaining_to_render > 0:
+            avg_render = sum(self._render_window) / len(self._render_window)
+            render_tail = avg_render * min(self.batch_size, remaining_to_render)
+
+        return (
+            elapsed_seconds,
+            round(max(0.0, commit_eta + render_tail), 1),
+            round(avg_commit, 1),
+            "estimating",
+        )
+
     def _fail_all_failed_batch_locked(self, batch: McpBatchState) -> bool:
         if not batch.page_indices or not all(self.pages[i].failed for i in batch.page_indices):
             return False
@@ -529,6 +646,7 @@ class McpTranslationJob:
         batch.worker_id = None
         batch.leased_at = None
         batch.preparing = False
+        self._reset_idle_lease_baseline_locked()
         for i in batch.page_indices:
             self._release_page_ctx_locked(self.pages[i])
         self._delete_batch_preview_files(batch)
@@ -559,6 +677,7 @@ class McpTranslationJob:
                         batch.leased_at = None
                         reclaimed = True
         if reclaimed:
+            self._reset_idle_lease_baseline_locked(now)
             self._cond.notify_all()
 
     def _progress_summary_locked(self) -> JobProgressSummary:
@@ -609,6 +728,10 @@ class McpTranslationJob:
         if self._finalized:
             return
         self._finalized = True
+        now = time.monotonic()
+        if self._finished_at is None:
+            self._finished_at = now
+        self._sync_active_lease_clock_locked(now)
         if self.cancel_event.is_set():
             self.status = "cancelled"
         elif self.error or any(p.failed for p in self.pages):
@@ -1027,6 +1150,7 @@ class McpTranslationJob:
                         break
                     render_ctx = page.ctx
 
+                render_started = time.perf_counter()
                 try:
                     res = loop.run_until_complete(
                         render_and_save_page(
@@ -1036,6 +1160,7 @@ class McpTranslationJob:
                             self.save_info,
                         )
                     )
+                    render_elapsed = max(0.05, time.perf_counter() - render_started)
                     with self._cond:
                         page.rendered = True
                         page.ctx = None
@@ -1046,11 +1171,14 @@ class McpTranslationJob:
                         if not res.get("success") and not page.skipped:
                             page.failed = True
                             page.error = res.get("error") or "Render/save failed"
-                        elif page.output_path:
-                            self.output_paths.append(page.output_path)
-                            self.completed_output_sources[os.path.normpath(page.output_path)] = os.path.normpath(
-                                page.image_path
-                            )
+                        else:
+                            if not page.skipped:
+                                self._render_window.append(render_elapsed)
+                            if page.output_path:
+                                self.output_paths.append(page.output_path)
+                                self.completed_output_sources[os.path.normpath(page.output_path)] = os.path.normpath(
+                                    page.image_path
+                                )
                         self._inflight_page_indices.discard(p_idx)
                         if page.batch_id and page.batch_id in self._batches:
                             self._update_batch_terminal_status_locked(self._batches[page.batch_id])
@@ -1431,8 +1559,10 @@ class McpTranslationJob:
                         glossary_delta, glossary_ver = self._collect_glossary_delta_locked(worker_key)
                         progress = self._progress_summary_locked()
                         # Refresh lease timestamp at actual delivery time so slow preview prep doesn't consume lease TTL.
-                        selected_batch.leased_at = time.monotonic()
+                        delivered_at = time.monotonic()
+                        selected_batch.leased_at = delivered_at
                         selected_batch.preparing = False
+                        self._sync_active_lease_clock_locked(delivered_at)
                         batch_returned = True
                         self._cond.notify_all()
             finally:
@@ -1448,20 +1578,20 @@ class McpTranslationJob:
                         selected_batch.status = "READY"
                         selected_batch.worker_id = None
                         selected_batch.leased_at = None
+                        self._reset_idle_lease_baseline_locked()
                     self._cond.notify_all()
 
             if retry_next_batch:
                 selected_batch = None
                 continue
+            self._emit_progress()
             break
 
-        if self.effective_mode == "text_on_demand":
+        if self.effective_mode == "text_on_demand" and any(p.low_confidence_ids for p in page_items):
             hints.append(
-                "Text-only batch with on-demand vision enabled: inspect low_confidence_ids or "
-                "ambiguous lines via get_page_preview(job_id, page_index, region_ids=...)."
+                "Some regions have low OCR confidence (`low_confidence_ids`); inspect them via "
+                "get_page_preview(job_id, page_index, region_ids=...) when ambiguous."
             )
-        elif self.effective_mode == "text_only":
-            hints.append("Strict text-only mode: get_page_preview is disabled.")
 
         if preview_error_names:
             hints.append(
@@ -1819,8 +1949,19 @@ class McpTranslationJob:
                     self._glossary_version += 1
                     self._glossary_events.append((self._glossary_version, worker_id, merged_terms_list))
 
+                commit_now = time.monotonic()
+                active_now = self._sync_active_lease_clock_locked(commit_now)
+                committed_translatable = sum(
+                    1 for page in pages_in_batch if not page.is_textless and not page.failed
+                )
+                if committed_translatable > 0:
+                    delta_active = max(0.05, active_now - self._last_commit_active_seconds)
+                    self._commit_window.append((delta_active, committed_translatable))
+                    self._last_commit_active_seconds = active_now
+
                 batch.status = "COMMITTED"
                 batch.leased_at = None
+                self._sync_active_lease_clock_locked(commit_now)
                 if self._update_batch_terminal_status_locked(batch):
                     if self._check_all_done_locked():
                         self._finalize_job_locked()
@@ -1914,13 +2055,16 @@ class McpTranslationJob:
             batch.status = "READY"
             batch.worker_id = None
             batch.leased_at = None
+            self._reset_idle_lease_baseline_locked()
             self._cond.notify_all()
-            return {
+            result = {
                 "released": True,
                 "batch_id": batch_id,
                 "status": batch.status,
                 "message": f"Batch '{batch_id}' returned to READY queue.",
             }
+        self._emit_progress()
+        return result
 
     def get_status_dict(self) -> Dict[str, Any]:
         with self._cond:
@@ -1945,6 +2089,17 @@ class McpTranslationJob:
                 for p in self.pages
                 if p.failed
             ]
+            elapsed_seconds, eta_seconds, avg_seconds_per_page, eta_state = (
+                self._compute_eta_metrics_locked(
+                    ready_count=ready_count,
+                    leased_count=len(leased_list),
+                )
+            )
+            pending_preprocess = sum(1 for p in self.pages if not p.preprocessed and not p.failed)
+            pending_translation = sum(
+                1 for p in self.pages if p.preprocessed and not p.committed and not p.is_textless and not p.failed
+            )
+            pending_render = sum(1 for p in self.pages if p.committed and not p.rendered and not p.failed)
             return JobStatusResponse(
                 job_id=self.job_id,
                 status=self.status,
@@ -1955,10 +2110,17 @@ class McpTranslationJob:
                 skipped_pages=summary.skipped_pages,
                 preprocessed_pages=summary.preprocessed_pages,
                 committed_pages=summary.committed_pages,
+                pending_preprocess_pages=pending_preprocess,
+                pending_translation_pages=pending_translation,
+                pending_render_pages=pending_render,
                 rendered_pages=summary.rendered_pages,
                 failed_pages=summary.failed_pages,
                 textless_pages=summary.textless_pages,
                 on_demand_image_requests=summary.on_demand_image_requests,
+                elapsed_seconds=elapsed_seconds,
+                eta_seconds=eta_seconds,
+                avg_seconds_per_page=avg_seconds_per_page,
+                eta_state=eta_state,
                 queues={
                     "ready_batches": ready_count,
                     "leased_batches": len(leased_list),
@@ -2222,7 +2384,7 @@ class McpJobManager:
             preview_max_size=int(mcp_cfg.get("preview_max_size", 1024) or 1024),
             preview_format=str(mcp_cfg.get("preview_format", "jpeg") or "jpeg"),
             preview_quality=int(mcp_cfg.get("preview_quality", 82) or 82),
-            max_parallel_batches=int(mcp_cfg.get("max_parallel_batches", 3) or 3),
+            max_parallel_batches=max(1, min(32, int(mcp_cfg.get("max_parallel_batches", 3) or 3))),
             batch_size=int(cli_cfg.get("batch_size", 3) or 3),
             context_size=context_size,
             ai_line_break_enabled=bool(render_cfg.get("disable_auto_wrap", False)),

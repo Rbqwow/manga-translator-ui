@@ -311,7 +311,7 @@ class McpSettings(BaseModel):
     preview_max_size: int = Field(default=1024, ge=256, le=4096)
     preview_format: Literal["jpeg", "webp", "png"] = "jpeg"
     preview_quality: int = Field(default=82, ge=1, le=100)
-    max_parallel_batches: int = Field(default=3, ge=1, le=8)
+    max_parallel_batches: int = Field(default=3, ge=1, le=32)
     lease_timeout_seconds: int = Field(default=180, ge=30, le=3600)
     use_gui_files_by_default: bool = True
 

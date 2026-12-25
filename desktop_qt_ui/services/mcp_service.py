@@ -844,7 +844,7 @@ class McpService(QObject):
         except Exception:
             logger.debug("Error shutting down McpJobManager", exc_info=True)
         try:
-            if self._http_server is not None and self._http_server.is_running:
+            if self._http_server is not None:
                 self._http_server.stop()
         except Exception:
             logger.debug("Error stopping McpHttpServer", exc_info=True)

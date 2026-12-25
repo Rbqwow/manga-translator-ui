@@ -201,10 +201,17 @@ class JobStatusResponse(BaseModel):
     skipped_pages: int = 0
     preprocessed_pages: int = 0
     committed_pages: int = 0
+    pending_preprocess_pages: int = 0
+    pending_translation_pages: int = 0
+    pending_render_pages: int = 0
     rendered_pages: int = 0
     failed_pages: int = 0
     textless_pages: int = 0
     on_demand_image_requests: int = 0
+    elapsed_seconds: float = 0.0
+    eta_seconds: Optional[float] = None
+    avg_seconds_per_page: Optional[float] = None
+    eta_state: str = "idle"
     queues: Dict[str, int] = Field(default_factory=dict)
     leases: List[Dict[str, Any]] = Field(default_factory=list)
     failed_details: List[Dict[str, Any]] = Field(default_factory=list)

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import os
 import sys
 import threading
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 import anyio
 import mcp as _mcp_pkg
@@ -93,11 +94,9 @@ def create_fastmcp_server(
     mcp = FastMCP(
         name="manga-translator",
         instructions=(
-            "Local CV/GPU/Qt manga translation server. Follow the workflow silently without "
-            "posting mid-job progress updates: get_workspace_info -> create_translation_job -> "
-            "next_translation_batch -> submit_translation_batch(..., return_next=True) until done=true. "
-            "Post-job model unloading follows app.unload_models_after_translation automatically; "
-            "do not call or ask about unload_models unless the user explicitly asks."
+            "Local CV/GPU/Qt manga translation server. Run silently without mid-job progress updates: "
+            "get_workspace_info -> create_translation_job -> next_translation_batch -> "
+            "submit_translation_batch(..., return_next=True) until done=true."
         ),
         log_level="WARNING",
         host=host,
@@ -279,9 +278,8 @@ def create_fastmcp_server(
         name="unload_models",
         description=(
             "Manually unload cached GPU models and trim process working set when idle. "
-            "Only call when the user explicitly requests unloading models; post-job unloading is "
-            "already handled automatically by app.unload_models_after_translation, so never call "
-            "or ask about this tool after a translation job."
+            "Only call when explicitly requested by the user (post-job unloading is already "
+            "handled automatically by app.unload_models_after_translation)."
         ),
     )
     async def unload_models() -> Dict[str, Any]:
@@ -290,19 +288,175 @@ def create_fastmcp_server(
     return mcp
 
 
+_STATELESS_GET_405_BODY = json.dumps(
+    {
+        "jsonrpc": "2.0",
+        "id": "server-error",
+        "error": {
+            "code": -32600,
+            "message": "Method Not Allowed: Server does not offer an SSE stream on GET in stateless mode",
+        },
+    },
+    separators=(",", ":"),
+).encode("utf-8")
+
+_SHUTTING_DOWN_503_BODY = json.dumps(
+    {
+        "jsonrpc": "2.0",
+        "id": "server-error",
+        "error": {
+            "code": -32000,
+            "message": "Service Unavailable: MCP server is shutting down",
+        },
+    },
+    separators=(",", ":"),
+).encode("utf-8")
+
+
+def _signal_thread_sse_shutdown() -> int:
+    """Wake active sse_starlette streams on the current server thread without mutating global AppStatus."""
+    try:
+        from sse_starlette import sse as sse_mod
+    except Exception:
+        return 0
+
+    signaled = 0
+    # sse-starlette >= 4.x keeps per-thread shutdown events in threading.local()
+    get_state = getattr(sse_mod, "_get_shutdown_state", None)
+    if callable(get_state):
+        try:
+            state = get_state()
+            events = list(getattr(state, "events", ()))
+        except Exception:
+            events = []
+        for event in events:
+            try:
+                event.set()
+                signaled += 1
+            except Exception:
+                pass
+        return signaled
+
+    # Fallback for older sse-starlette releases storing a per-loop event on AppStatus
+    app_status = getattr(sse_mod, "AppStatus", None)
+    if app_status is not None:
+        should_exit_event = getattr(app_status, "should_exit_event", None)
+        if should_exit_event is not None and callable(getattr(should_exit_event, "set", None)):
+            try:
+                should_exit_event.set()
+                signaled += 1
+            except Exception:
+                pass
+        should_exit_events = getattr(app_status, "should_exit_events", None)
+        if isinstance(should_exit_events, dict):
+            try:
+                running_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                running_loop = None
+            event = should_exit_events.get(running_loop)
+            if event is not None and callable(getattr(event, "set", None)):
+                try:
+                    event.set()
+                    signaled += 1
+                except Exception:
+                    pass
+    return signaled
+
+
+class _McpStreamableHttpLifecycleApp:
+    """ASGI wrapper enforcing stateless GET 405 and rejecting new requests once shutdown starts."""
+
+    def __init__(
+        self,
+        app: Any,
+        *,
+        mcp_path: str = "/mcp",
+        reject_stateless_get: bool = True,
+        is_shutting_down: Optional[Callable[[], bool]] = None,
+    ) -> None:
+        self.app = app
+        self.mcp_path = mcp_path.rstrip("/") or "/"
+        self.reject_stateless_get = reject_stateless_get
+        self.is_shutting_down = is_shutting_down
+
+    @staticmethod
+    async def _send_json_response(
+        send: Any,
+        status: int,
+        body: bytes,
+        extra_headers: Optional[List[tuple[bytes, bytes]]] = None,
+    ) -> None:
+        headers: List[tuple[bytes, bytes]] = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ]
+        if extra_headers:
+            headers.extend(extra_headers)
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": headers,
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": body,
+                "more_body": False,
+            }
+        )
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") == "http":
+            if self.is_shutting_down is not None and self.is_shutting_down():
+                await self._send_json_response(
+                    send,
+                    503,
+                    _SHUTTING_DOWN_503_BODY,
+                    extra_headers=[(b"connection", b"close")],
+                )
+                return
+
+            if self.reject_stateless_get and str(scope.get("method") or "").upper() == "GET":
+                req_path = str(scope.get("path") or "").rstrip("/") or "/"
+                if req_path == self.mcp_path:
+                    await self._send_json_response(
+                        send,
+                        405,
+                        _STATELESS_GET_405_BODY,
+                        extra_headers=[(b"allow", b"POST")],
+                    )
+                    return
+
+        await self.app(scope, receive, send)
+
+
 class _SignalingUvicornServer(uvicorn.Server):
-    """Uvicorn server subclass that signals bind readiness and skips OS signal hooks off main thread."""
+    """Uvicorn server subclass that signals bind readiness, skips main-thread signals, and drains SSE streams."""
 
     def __init__(self, config: uvicorn.Config, ready_event: threading.Event):
         super().__init__(config)
         self._ready_event = ready_event
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self.bound_port: int = int(config.port)
         self.startup_error: Optional[BaseException] = None
 
     def install_signal_handlers(self) -> None:
         return None
 
+    def request_shutdown(self) -> None:
+        """Thread-safe shutdown trigger that wakes active SSE streams immediately."""
+        self.should_exit = True
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(_signal_thread_sse_shutdown)
+            except RuntimeError:
+                pass
+
     async def startup(self, sockets=None) -> None:
+        self._loop = asyncio.get_running_loop()
         try:
             await super().startup(sockets=sockets)
         except SystemExit as exc:
@@ -321,6 +475,24 @@ class _SignalingUvicornServer(uvicorn.Server):
             except Exception:
                 pass
         self._ready_event.set()
+
+    async def shutdown(self, sockets=None) -> None:
+        try:
+            # Stop accepting new connections before waking in-flight SSE streams so
+            # EventSourceResponse finishes with a clean closing chunk instead of hitting
+            # uvicorn's graceful-shutdown timeout and raising CancelledError.
+            for srv in getattr(self, "servers", ()):
+                try:
+                    srv.close()
+                except Exception:
+                    pass
+            signaled = _signal_thread_sse_shutdown()
+            if signaled:
+                await asyncio.sleep(0)
+                _signal_thread_sse_shutdown()
+            await super().shutdown(sockets=sockets)
+        finally:
+            self._loop = None
 
 
 class McpHttpServer:
@@ -384,8 +556,15 @@ class McpHttpServer:
 
             fastmcp = create_fastmcp_server(self.job_manager, host=host, port=int(port))
             starlette_app = fastmcp.streamable_http_app()
-            config = uvicorn.Config(
+            server_ref: List[Optional[_SignalingUvicornServer]] = [None]
+            asgi_app = _McpStreamableHttpLifecycleApp(
                 starlette_app,
+                mcp_path="/mcp",
+                reject_stateless_get=True,
+                is_shutting_down=lambda: bool(server_ref[0] is not None and server_ref[0].should_exit),
+            )
+            config = uvicorn.Config(
+                asgi_app,
                 host=host,
                 port=int(port),
                 log_config=None,
@@ -396,6 +575,7 @@ class McpHttpServer:
             )
             configure_mcp_transport_logging()
             server = _SignalingUvicornServer(config, ready_event)
+            server_ref[0] = server
             self._server = server
 
             def _serve() -> None:
@@ -467,7 +647,7 @@ class McpHttpServer:
         total_timeout = max(0.2, float(timeout))
         graceful_wait = min(total_timeout, 2.5)
         if server is not None:
-            server.should_exit = True
+            server.request_shutdown()
         if thread is not None and thread.is_alive():
             thread.join(timeout=graceful_wait)
         if thread is not None and thread.is_alive():

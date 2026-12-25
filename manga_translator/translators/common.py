@@ -1954,15 +1954,13 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
                 "Follow the user's custom translation instructions and glossary below with HIGHEST PRIORITY.\n"
                 "Whenever any translation style, tone, register, wording, pronoun, honorific, or localization rule "
                 "in the built-in default prompt below conflicts with this user custom prompt, ALWAYS follow this user custom prompt.\n"
-                "Mandatory technical protocol requirements (output format/schema, ID mapping, `[BR]` markers when enabled, "
-                "and `new_terms` schema when enabled) remain strictly required.\n\n"
+                "Mandatory technical protocol requirements appended below remain strictly required.\n\n"
                 f"{custom_prompt_str}"
             )
         return (
             "**USER CUSTOM TRANSLATION PROMPT (PRIMARY INSTRUCTIONS):**\n"
             "Follow the user's custom translation instructions and glossary below as the primary translation instructions.\n"
-            "Mandatory technical protocol requirements appended below (output format/schema, ID mapping, `[BR]` markers when enabled, "
-            "and `new_terms` schema when enabled) remain strictly required.\n\n"
+            "Mandatory technical protocol requirements appended below remain strictly required.\n\n"
             f"{custom_prompt_str}"
         )
 
@@ -1986,6 +1984,7 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
         retry_reason: str = "",
         extract_glossary: bool = False,
         use_builtin_system_prompt: bool = True,
+        include_output_format_prompt: bool = True,
     ) -> str:
         """
         构建完整的系统提示词（统一实现，所有翻译器共享）。
@@ -2042,14 +2041,18 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
 
         if extract_glossary:
             extraction_prompt = get_glossary_extraction_prompt(target_lang_full)
-            output_format_prompt = get_system_prompt_hq_format_prompt(target_lang_full, extract_glossary=True)
+            output_format_prompt = (
+                get_system_prompt_hq_format_prompt(target_lang_full, extract_glossary=True)
+                if include_output_format_prompt
+                else ""
+            )
             glossary_sections = [p for p in (extraction_prompt, output_format_prompt) if p]
             if glossary_sections:
                 sections.extend(glossary_sections)
                 self.logger.info("Automatic term extraction is enabled; using the system prompt with the new_terms output format.")
             else:
                 self.logger.info("Automatic term extraction is enabled, but no supplemental term extraction prompt was loaded.")
-        else:
+        elif include_output_format_prompt:
             output_format_prompt = get_system_prompt_hq_format_prompt(target_lang_full, extract_glossary=False)
             if output_format_prompt:
                 sections.append(output_format_prompt)

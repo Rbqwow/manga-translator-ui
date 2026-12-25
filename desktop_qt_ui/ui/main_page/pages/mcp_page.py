@@ -71,12 +71,15 @@ class McpPagePanel(QWidget):
         self._cancelling_job = False
         self._server_transitioning = False
         self._last_job_output_dir: str = ""
+        self._last_job_status: Optional[Dict[str, Any]] = None
+        self._active_job_running: bool = False
+        self._eta_poll_tick: int = 0
         self._auto_scroll = True
         self._last_log_seq: int = 0
         self._logs_initialized: bool = False
         self._log_poll_timer = QTimer(self)
         self._log_poll_timer.setInterval(self._LOG_POLL_INTERVAL_MS)
-        self._log_poll_timer.timeout.connect(self._sync_logs)
+        self._log_poll_timer.timeout.connect(self._on_poll_tick)
 
         self._build_ui()
         self._connect_signals()
@@ -335,12 +338,11 @@ class McpPagePanel(QWidget):
             6, "MCP Inline Budget Label", "MCP Inline Budget Hint", self.budget_mb_edit
         )
 
-        self.parallel_batches_combo = NoWheelComboBox(card)
-        self.parallel_batches_combo.setMinimumWidth(140)
-        for n in (1, 2, 3, 4):
-            self.parallel_batches_combo.addItem(str(n), userData=n)
+        self.parallel_batches_edit = LineEdit(card)
+        self.parallel_batches_edit.setFixedWidth(100)
+        self.parallel_batches_edit.setValidator(QIntValidator(1, 32, self.parallel_batches_edit))
         self.parallel_title, self.parallel_hint = _add_row(
-            7, "MCP Max Parallel Batches Label", "MCP Max Parallel Batches Hint", self.parallel_batches_combo
+            7, "MCP Max Parallel Batches Label", "MCP Max Parallel Batches Hint", self.parallel_batches_edit
         )
 
         self.lease_timeout_edit = LineEdit(card)
@@ -396,6 +398,11 @@ class McpPagePanel(QWidget):
         self.job_progress_bar.setValue(0)
         self.job_progress_bar.setFixedHeight(6)
         layout.addWidget(self.job_progress_bar)
+
+        self.job_eta_label = CaptionLabel("", card)
+        self.job_eta_label.setWordWrap(True)
+        self.job_eta_label.hide()
+        layout.addWidget(self.job_eta_label)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
@@ -554,9 +561,7 @@ class McpPagePanel(QWidget):
         self.preview_format_combo.currentIndexChanged.connect(self._on_preview_format_changed)
         self.preview_quality_edit.editingFinished.connect(self._on_preview_quality_edited)
         self.budget_mb_edit.editingFinished.connect(self._on_budget_edited)
-        self.parallel_batches_combo.currentIndexChanged.connect(
-            lambda _i: self._save_mcp_setting("max_parallel_batches", int(self.parallel_batches_combo.currentData()))
-        )
+        self.parallel_batches_edit.editingFinished.connect(self._on_parallel_batches_edited)
         self.lease_timeout_edit.editingFinished.connect(self._on_lease_timeout_edited)
         self.use_gui_files_switch.checkedChanged.connect(
             lambda checked: self._save_mcp_setting("use_gui_files_by_default", bool(checked))
@@ -657,6 +662,16 @@ class McpPagePanel(QWidget):
         self.budget_mb_edit.setText(str(budget))
         self._save_mcp_setting("inline_image_budget_mb", budget)
 
+    def _on_parallel_batches_edited(self) -> None:
+        if self._syncing:
+            return
+        try:
+            batches = max(1, min(32, int(self.parallel_batches_edit.text().strip())))
+        except ValueError:
+            batches = 3
+        self.parallel_batches_edit.setText(str(batches))
+        self._save_mcp_setting("max_parallel_batches", batches)
+
     def _on_lease_timeout_edited(self) -> None:
         if self._syncing:
             return
@@ -705,9 +720,7 @@ class McpPagePanel(QWidget):
 
             self.budget_mb_edit.setText(str(mcp_cfg.inline_image_budget_mb))
 
-            par_idx = self.parallel_batches_combo.findData(int(mcp_cfg.max_parallel_batches))
-            if par_idx >= 0:
-                self.parallel_batches_combo.setCurrentIndex(par_idx)
+            self.parallel_batches_edit.setText(str(mcp_cfg.max_parallel_batches))
 
             self.lease_timeout_edit.setText(str(mcp_cfg.lease_timeout_seconds))
             self.use_gui_files_switch.setCheckedSilently(bool(mcp_cfg.use_gui_files_by_default))
@@ -921,15 +934,95 @@ class McpPagePanel(QWidget):
         )
         self.api_conflict_banner.show()
 
+    def _format_duration(self, seconds: float) -> str:
+        total_seconds = max(0, int(round(float(seconds or 0.0))))
+        hours, remainder = divmod(total_seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        if hours > 0:
+            return self._t("MCP Duration HM", hours=hours, minutes=minutes)
+        if minutes > 0:
+            return self._t("MCP Duration MS", minutes=minutes, seconds=secs)
+        return self._t("MCP Duration S", seconds=secs)
+
+    def _format_eta_text(self, status_dict: dict) -> str:
+        eta_state = str(status_dict.get("eta_state") or "").strip()
+        status = str(status_dict.get("status") or "idle").strip()
+        if not eta_state:
+            if status in ("completed", "completed_with_errors", "cancelled", "failed"):
+                eta_state = "done"
+            elif status == "running":
+                eta_state = "waiting_first_batch"
+            else:
+                eta_state = "idle"
+        if eta_state == "idle":
+            return ""
+
+        elapsed_raw = status_dict.get("elapsed_seconds")
+        elapsed_str = self._format_duration(float(elapsed_raw or 0.0))
+        avg_raw = status_dict.get("avg_seconds_per_page")
+        eta_raw = status_dict.get("eta_seconds")
+        avg_str = f"{float(avg_raw):.1f}" if avg_raw is not None else None
+        eta_str = self._format_duration(float(eta_raw)) if eta_raw is not None else None
+
+        if eta_state == "waiting_first_batch":
+            return self._t("MCP ETA Waiting First Batch", elapsed=elapsed_str)
+        if eta_state == "waiting_agent":
+            if avg_str is not None:
+                return self._t("MCP ETA Waiting Agent With Avg", elapsed=elapsed_str, avg=avg_str)
+            return self._t("MCP ETA Waiting Agent", elapsed=elapsed_str)
+        if eta_state == "estimating" and avg_str is not None and eta_str is not None:
+            return self._t("MCP ETA Estimating", elapsed=elapsed_str, avg=avg_str, eta=eta_str)
+        if eta_state == "finalizing_render":
+            if avg_str is not None and eta_str is not None:
+                return self._t(
+                    "MCP ETA Finalizing Render With Avg",
+                    elapsed=elapsed_str,
+                    avg=avg_str,
+                    eta=eta_str,
+                )
+            return self._t("MCP ETA Finalizing Render", elapsed=elapsed_str)
+        if eta_state == "done":
+            if avg_str is not None:
+                return self._t("MCP ETA Done With Avg", elapsed=elapsed_str, avg=avg_str)
+            return self._t("MCP ETA Done", elapsed=elapsed_str)
+        return self._t("MCP ETA Waiting First Batch", elapsed=elapsed_str)
+
+    def _format_effective_mode(self, mode: str) -> str:
+        key_map = {
+            "hq": "MCP Effective Mode HQ",
+            "text_on_demand": "MCP Effective Mode Text On Demand",
+            "text_only": "MCP Effective Mode Text Only",
+        }
+        key = key_map.get(str(mode or "").strip())
+        if key:
+            return self._t(key)
+        return str(mode or "-")
+
+    def _format_job_status(self, status: str) -> str:
+        key_map = {
+            "idle": "MCP Job Status Idle",
+            "running": "MCP Job Status Running",
+            "cancelling": "MCP Job Status Cancelling",
+            "cancelled": "MCP Job Status Cancelled",
+            "completed": "MCP Job Status Completed",
+            "completed_with_errors": "MCP Job Status Completed With Errors",
+            "failed": "MCP Job Status Failed",
+        }
+        key = key_map.get(str(status or "").strip())
+        if key:
+            return self._t(key)
+        return str(status or "idle")
+
     @pyqtSlot(dict)
     def _on_job_progress_changed(self, status_dict: dict) -> None:
         if not status_dict:
             return
+        self._last_job_status = dict(status_dict)
         output_dir = str(status_dict.get("output_dir") or "").strip()
         if output_dir:
             self._last_job_output_dir = output_dir
         job_id = status_dict.get("job_id") or "-"
-        mode = status_dict.get("effective_mode") or "-"
+        mode = self._format_effective_mode(status_dict.get("effective_mode") or "-")
         on_demand = int(status_dict.get("on_demand_image_requests") or 0)
         self.job_id_label.setText(self._t("MCP Job ID Value", job_id=job_id))
         self.job_mode_label.setText(self._t("MCP Effective Mode Value", mode=mode))
@@ -947,21 +1040,43 @@ class McpPagePanel(QWidget):
         self.job_count_label.setText(f"{done_count}/{total} ({pct}%)")
 
         status = str(status_dict.get("status") or "idle")
+        self._active_job_running = status == "running"
         preprocessed = int(status_dict.get("preprocessed_pages") or 0)
         committed = int(status_dict.get("committed_pages") or 0)
         pending = int(status_dict.get("pending_pages") or 0)
+        textless = int(status_dict.get("textless_pages") or 0)
+        if "pending_preprocess_pages" in status_dict:
+            pending_preprocess = int(status_dict.get("pending_preprocess_pages") or 0)
+        else:
+            pending_preprocess = max(0, pending - preprocessed)
+        if "pending_translation_pages" in status_dict:
+            pending_translation = int(status_dict.get("pending_translation_pages") or 0)
+        else:
+            pending_translation = max(0, preprocessed - committed - textless - failed)
+        if "pending_render_pages" in status_dict:
+            pending_render = int(status_dict.get("pending_render_pages") or 0)
+        else:
+            pending_render = max(0, committed + textless - rendered)
         self.job_status_label.setText(
             self._t(
                 "MCP Job Status Summary",
-                status=status,
-                preprocessed=preprocessed,
-                committed=committed,
-                pending=pending,
+                status=self._format_job_status(status),
+                total=total,
+                pending_preprocess=pending_preprocess,
+                pending_translation=pending_translation,
+                pending_render=pending_render,
                 rendered=rendered,
                 skipped=skipped,
                 failed=failed,
             )
         )
+        eta_text = self._format_eta_text(status_dict)
+        if eta_text:
+            self.job_eta_label.setText(eta_text)
+            self.job_eta_label.show()
+        else:
+            self.job_eta_label.clear()
+            self.job_eta_label.hide()
         self.stop_job_button.setEnabled(status == "running" and not self._cancelling_job)
 
     def refresh_status(self) -> None:
@@ -979,6 +1094,8 @@ class McpPagePanel(QWidget):
     # ------------------------------------------------------------------
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._eta_poll_tick = 0
+        self._refresh_active_job_eta()
         self._sync_logs()
         if not self._log_poll_timer.isActive():
             self._log_poll_timer.start()
@@ -987,6 +1104,25 @@ class McpPagePanel(QWidget):
         if self._log_poll_timer.isActive():
             self._log_poll_timer.stop()
         super().hideEvent(event)
+
+    def _refresh_active_job_eta(self) -> None:
+        if not self._active_job_running or self.mcp_service is None:
+            return
+        job_status = self.mcp_service.get_current_job_status()
+        if job_status is not None:
+            self._on_job_progress_changed(job_status)
+
+    def _on_poll_tick(self) -> None:
+        if not self.isVisible():
+            return
+        win = self.window()
+        if win is not None and win.isMinimized():
+            return
+        if self._active_job_running:
+            self._eta_poll_tick = (self._eta_poll_tick + 1) % 4
+            if self._eta_poll_tick == 0:
+                self._refresh_active_job_eta()
+        self._sync_logs()
 
     @staticmethod
     def _format_log_line(entry: Dict[str, Any]) -> str:
@@ -1118,6 +1254,13 @@ class McpPagePanel(QWidget):
         self._update_on_demand_controls(self.mode_combo.currentData() or "text")
 
         self.progress_card_title.setText(self._t("MCP Progress Card Title"))
+        if self._last_job_status is None:
+            self.job_id_label.setText(self._t("MCP Job ID Value", job_id="-"))
+            self.job_mode_label.setText(self._t("MCP Effective Mode Value", mode="-"))
+            self.ondemand_count_label.setText(self._t("MCP On Demand Count Value", count=0))
+            self.job_status_label.setText(self._t("MCP Job Idle"))
+        else:
+            self._on_job_progress_changed(self._last_job_status)
         self.stop_job_button.setText(self._t("MCP Stop Job"))
         self.open_output_button.setText(self._t("MCP Open Output Dir"))
         self.unload_models_button.setText(self._t("MCP Unload Models"))
