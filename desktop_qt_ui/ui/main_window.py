@@ -77,6 +77,18 @@ class MainWindow(FluentWindow):
 
         self.app_logic.initialize()
         QTimer.singleShot(0, self.mcp_service.maybe_auto_start)
+        self._schedule_startup_font_prewarm()
+
+    def _schedule_startup_font_prewarm(self):
+        try:
+            from utils.font_list import schedule_startup_font_prewarm
+
+            locale = self.i18n.get_current_locale() if self.i18n else "en_US"
+            cfg = self.config_service.get_config()
+            include_system = not bool(getattr(cfg.render, "disable_system_fonts", True))
+            schedule_startup_font_prewarm(locale, include_system, delay_ms=2000)
+        except Exception:
+            pass
 
     def _t(self, key: str, **kwargs) -> str:
         """翻译辅助方法"""

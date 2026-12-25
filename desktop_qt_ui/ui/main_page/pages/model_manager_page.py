@@ -94,12 +94,12 @@ class ModelManagerPagePanel(QWidget):
         self._badge_widgets: List[tuple[QLabel, str]] = []
         self._metric_frames: List[QFrame] = []
         self._action_buttons_busy: List[PushButton] = []
+        self._last_list_render_key: Optional[tuple] = None
 
         self._build_ui()
         self._connect_signals()
         self.apply_theme()
         install_wheel_filter(self)
-        self.refresh()
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -348,11 +348,13 @@ class ModelManagerPagePanel(QWidget):
 
     @pyqtSlot(dict)
     def _on_config_changed(self, _config_dict: dict) -> None:
-        self.refresh()
+        if self.isVisible():
+            self.refresh()
 
     @pyqtSlot(bool)
     def _on_translating_changed(self, _is_translating: bool) -> None:
-        self.refresh()
+        if self.isVisible():
+            self.refresh()
 
     # ------------------------------------------------------------------
     # Refresh & rendering
@@ -480,18 +482,71 @@ class ModelManagerPagePanel(QWidget):
                 return False
         return True
 
+    def _compute_list_render_key(
+        self,
+        snap: ModelsSnapshot,
+        *,
+        downloading: bool,
+        busy: bool,
+    ) -> tuple:
+        return (
+            self._status_filter,
+            self._category_filter,
+            self._search_text,
+            downloading,
+            busy,
+            tuple(
+                (
+                    e.spec.model_id,
+                    e.status,
+                    e.in_use,
+                    e.is_downloading,
+                    e.is_queued,
+                    e.exclusive_size_bytes,
+                    e.shared_size_bytes,
+                    e.present_required_count,
+                    e.total_required_count,
+                    tuple((rk, tuple(sorted(rkw.items()))) for rk, rkw in e.usage_reasons),
+                )
+                for e in snap.entries
+            ),
+            tuple((o.rel_path, o.size_bytes) for o in snap.orphans),
+        )
+
     def _rebuild_model_list(self) -> None:
+        snap = self._snapshot
+        if snap is None:
+            self._last_list_render_key = None
+            self._clear_layout(self.list_layout)
+            self._badge_widgets.clear()
+            self._action_buttons_busy.clear()
+            return
+
+        downloading = self.model_manager.is_downloading() if self.model_manager else False
+        busy = self.model_manager.is_translation_busy() if self.model_manager else False
+        render_key = self._compute_list_render_key(snap, downloading=downloading, busy=busy)
+        if render_key == self._last_list_render_key:
+            return
+
+        self.list_container.setUpdatesEnabled(False)
+        try:
+            self._rebuild_model_list_inner(snap, downloading=downloading, busy=busy)
+            self._last_list_render_key = render_key
+        finally:
+            self.list_container.setUpdatesEnabled(True)
+
+    def _rebuild_model_list_inner(
+        self,
+        snap: ModelsSnapshot,
+        *,
+        downloading: bool,
+        busy: bool,
+    ) -> None:
         self._clear_layout(self.list_layout)
         self._badge_widgets.clear()
         self._action_buttons_busy.clear()
 
-        snap = self._snapshot
-        if snap is None:
-            return
-
         filtered = [e for e in snap.entries if self._matches_filters(e)]
-        downloading = self.model_manager.is_downloading() if self.model_manager else False
-        busy = self.model_manager.is_translation_busy() if self.model_manager else False
 
         if not filtered and not (self._status_filter == "all" and self._category_filter == "all" and snap.orphans):
             empty_card = CardWidget(self.list_container)
@@ -1224,7 +1279,9 @@ class ModelManagerPagePanel(QWidget):
         self.search_input.setPlaceholderText(self._t("Model Search Placeholder"))
         self.realcugan_bar_label.setText(self._t("Model RealCUGAN Picker Label"))
         self.realcugan_download_button.setText(self._t("Model Download Selected Variant"))
-        self.refresh()
+        self._last_list_render_key = None
+        if self.isVisible():
+            self.refresh()
 
     def shutdown(self) -> None:
         if self.model_manager is not None:

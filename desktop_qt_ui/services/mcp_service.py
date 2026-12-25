@@ -606,7 +606,7 @@ class McpService(QObject):
         cfg = self._get_config()
         mcp_cfg = getattr(cfg, "mcp", None)
         if bool(getattr(mcp_cfg, "auto_start", False)) and not self.is_server_running():
-            self.start_server()
+            self.start_server_async()
 
     def has_active_job(self) -> bool:
         return bool(self._job_manager is not None and self._job_manager.has_active_job())

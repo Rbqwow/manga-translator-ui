@@ -29,6 +29,7 @@ from manga_translator.rendering.text_render import (
     qt_family_is_ambiguous,
     register_font_file,
     registered_font_files,
+    registered_original_font_names,
     strip_qt_foundry_brackets,
     unregister_font_file,
 )
@@ -259,27 +260,18 @@ def _remember_original_font_names(path: str) -> None:
     """Remember bracketed names that registration sanitizes for safe Qt use."""
     if not path.lower().endswith((".ttf", ".otf")):
         return
-    try:
-        from fontTools.ttLib import TTFont
-
-        font = TTFont(path, lazy=True)
-        try:
-            for record in font["name"].names:
-                if record.nameID not in (1, 16, 21):
-                    continue
-                try:
-                    original = record.toUnicode().strip()
-                except UnicodeDecodeError:
-                    continue
-                sanitized = strip_qt_foundry_brackets(original)
-                if original and sanitized != original:
-                    _ORIGINAL_FONT_DISPLAY_NAMES.setdefault(
-                        _search_key(sanitized), original
-                    )
-        finally:
-            font.close()
-    except Exception as exc:
-        logger.debug("Failed to read original font name for %s: %s", path, exc)
+    # Only fonts whose bracketed names were rewritten during register_font_file
+    # need display-name restoration; skip opening normal fonts with fontTools.
+    orig_names = registered_original_font_names(path)
+    if not orig_names:
+        return
+    for original in orig_names:
+        original = str(original or "").strip()
+        sanitized = strip_qt_foundry_brackets(original)
+        if original and sanitized != original:
+            _ORIGINAL_FONT_DISPLAY_NAMES.setdefault(
+                _search_key(sanitized), original
+            )
 
 
 def _original_font_display_name(name: str) -> str:
@@ -1601,9 +1593,10 @@ class FontComboBox(TopLevelComboBox):
         try:
             if not self._catalog_loaded:
                 # Hidden editor/settings controls only need their saved value.
-                # Register project fonts for previewing that value, but avoid
-                # enumerating and hashing every installed font on startup.
-                list_font_files()
+                # Defer project/auto-font Qt registration until visible or when
+                # the dropdown/renderer actually needs the font database.
+                if load_catalog or force or self.dropMenu is not None or self.isVisible():
+                    list_font_files()
                 self.clear()
                 self._font_search_terms = {}
                 self._font_selection_aliases = {}
@@ -1703,3 +1696,113 @@ def set_system_fonts_enabled(enabled: bool) -> None:
             combo.set_include_system_fonts(enabled)
         except RuntimeError:
             continue
+
+
+_PREWARM_TIMER: QTimer | None = None
+
+
+def schedule_startup_font_prewarm(
+    locale_code: str,
+    include_system: bool | None = None,
+    *,
+    delay_ms: int = 2000,
+) -> None:
+    """Incrementally warm bundled UI monospace, project/auto-font files, and
+    the background font-catalog subprocess once the main window is idle.
+    """
+    global _PREWARM_TIMER
+    app = QGuiApplication.instance()
+    if app is None:
+        return
+    if _PREWARM_TIMER is not None:
+        try:
+            _PREWARM_TIMER.stop()
+            _PREWARM_TIMER.deleteLater()
+        except RuntimeError:
+            pass
+        _PREWARM_TIMER = None
+
+    resolved_locale = str(locale_code or "") or QLocale.system().name()
+    resolved_system = _SYSTEM_FONTS_ENABLED if include_system is None else bool(include_system)
+    pending_paths: list[str] = []
+    phase = {"step": "init"}
+    closed = {"flag": False}
+
+    timer = QTimer(app)
+    timer.setSingleShot(True)
+    _PREWARM_TIMER = timer
+
+    def _cancel() -> None:
+        closed["flag"] = True
+        try:
+            timer.stop()
+        except RuntimeError:
+            pass
+
+    app.aboutToQuit.connect(_cancel)
+
+    def _collect_pending_font_paths() -> list[str]:
+        paths: list[str] = []
+        scan_dirs = [fonts_directory()]
+        af_dir = auto_font_directory()
+        if os.path.isdir(af_dir):
+            scan_dirs.append(af_dir)
+        for scan_dir in scan_dirs:
+            if not os.path.isdir(scan_dir):
+                continue
+            for directory, _subdirs, filenames in os.walk(scan_dir):
+                for filename in sorted(filenames):
+                    if not filename.lower().endswith(FONT_FILE_EXTENSIONS):
+                        continue
+                    path = os.path.normcase(os.path.abspath(os.path.join(directory, filename)))
+                    if path not in _REGISTERED_FONT_FAMILIES:
+                        paths.append(path)
+        return paths
+
+    def _tick() -> None:
+        if closed["flag"] or QGuiApplication.instance() is None:
+            return
+        step = phase["step"]
+        if step == "init":
+            # 1) Warm bundled UI monospace font so Logs / Rules / ModelManager never stall.
+            try:
+                from ui.theme import ensure_bundled_monospace_font
+
+                ensure_bundled_monospace_font()
+            except Exception:
+                pass
+            pending_paths.extend(_collect_pending_font_paths())
+            phase["step"] = "register"
+            timer.start(25)
+            return
+
+        if step == "register":
+            if pending_paths:
+                path = pending_paths.pop(0)
+                try:
+                    stat = os.stat(path)
+                    sig = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+                    if _FONT_FILE_SIGNATURES.get(path) != sig or not _REGISTERED_FONT_FAMILIES.get(path):
+                        _REGISTERED_FONT_FAMILIES[path] = register_font_file(path)
+                        _FONT_FILE_SIGNATURES[path] = sig
+                except OSError:
+                    pass
+                # Leave breathing room after heavy CJK OTC files so UI events stay responsive.
+                next_delay = 120 if path.endswith(".ttc") else 15
+                timer.start(next_delay)
+                return
+            phase["step"] = "catalog"
+            timer.start(50)
+            return
+
+        if step == "catalog":
+            # 2) Sync directory signature and pre-build the dropdown catalog in
+            #    the background worker subprocess (zero GUI blocking).
+            try:
+                _font_catalog_service().request(resolved_locale, resolved_system)
+            except Exception as exc:
+                logger.debug("Idle font catalog prewarm skipped: %s", exc)
+            phase["step"] = "done"
+
+    timer.timeout.connect(_tick)
+    timer.start(max(0, int(delay_ms)))

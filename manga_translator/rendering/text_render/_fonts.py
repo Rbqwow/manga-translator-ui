@@ -161,6 +161,11 @@ def registered_font_files(include_system: bool = True) -> tuple[str, ...]:
     )
 
 
+def registered_original_font_names(path: str) -> tuple[str, ...]:
+    """Return original bracketed font names recorded when ``path`` was sanitized."""
+    return tuple(_font_original_names.get(_font_registration_key(path), ()))
+
+
 def _font_registry_changed() -> None:
     global _font_registry_revision
     _font_registry_revision += 1
@@ -218,7 +223,7 @@ def _sanitized_font_bytes(path: str):
                     value = record.toUnicode()
                 except UnicodeDecodeError:
                     continue
-                if record.nameID in (1, 4, 16) and value:
+                if record.nameID in (1, 4, 16, 21) and value:
                     original_names.append(value)
                 if '[' in value or ']' in value:
                     record.string = strip_qt_foundry_brackets(value)

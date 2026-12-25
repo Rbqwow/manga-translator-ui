@@ -336,7 +336,7 @@ class MainView(QObject):
         main_view_dynamic.set_parameters(self, config)
         if hasattr(self, "mcp_panel") and self.mcp_panel:
             self.mcp_panel.sync_from_config(config)
-        if hasattr(self, "model_manager_panel") and self.model_manager_panel:
+        if hasattr(self, "model_manager_panel") and self.model_manager_panel and self.model_manager_panel.isVisible():
             self.model_manager_panel.refresh()
         if hasattr(self, "about_page"):
             from ui.main_page.pages.about_page import sync_about_preferences_from_config

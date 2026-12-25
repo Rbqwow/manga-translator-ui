@@ -33,6 +33,7 @@ from ._fonts import (
     qt_family_is_ambiguous,
     register_font_file,
     registered_font_files,
+    registered_original_font_names,
     select_hyphenator,
     set_bold,
     set_font,
