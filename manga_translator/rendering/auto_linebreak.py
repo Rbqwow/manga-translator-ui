@@ -286,6 +286,39 @@ def _current_region_direction_mismatch(region: Any) -> bool:
     return source_direction.startswith("h") != _resolve_current_region_render_horizontal(region)
 
 
+def _is_short_no_wrap_text(text: str, region: Any = None) -> bool:
+    """极短译文/短拟声词（如 2~3 字或 2 字 + 标点/符号）保持单行，禁止自动拆行。"""
+    import unicodedata
+
+    if not text:
+        return True
+    plain = text.strip()
+    if not plain:
+        return True
+    det_label = getattr(region, "det_label", None) if region is not None else None
+    is_sfx = isinstance(det_label, str) and det_label.strip().lower() == "onomatopoeia"
+
+    lex_units = 0.0
+    for ch in plain:
+        if ch.isspace() or ch in "ーｰ…―—～〜・│|":
+            continue
+        cat = unicodedata.category(ch)
+        if cat.startswith(("P", "S", "Z", "C")):
+            continue
+        if unicodedata.east_asian_width(ch) in ("W", "F"):
+            lex_units += 1.0
+        elif ch.isalnum():
+            lex_units += 0.5
+        else:
+            lex_units += 0.5
+
+    if lex_units <= 3.0:
+        return True
+    if is_sfx and lex_units <= 3.5:
+        return True
+    return False
+
+
 def should_force_no_wrap_single_region(region: Any) -> bool:
     if region is None or not hasattr(region, "lines") or len(region.lines) != 1:
         return False
@@ -1546,7 +1579,8 @@ def solve_no_br_layout(
     if not clean_text:
         return NoBrLayoutResult("", max(1, min_font_size), 1, 0.0, 0.0)
     current_region = getattr(config, "_current_region", None) if config is not None else None
-    force_no_wrap_single_region = should_force_no_wrap_single_region(current_region)
+    short_no_wrap = _is_short_no_wrap_text(clean_text, current_region)
+    force_no_wrap_single_region = short_no_wrap or should_force_no_wrap_single_region(current_region)
 
     text_len = len(clean_text)
     bw = bubble_width if isinstance(bubble_width, (int, float)) and bubble_width > 0 else 1.0
@@ -1597,7 +1631,7 @@ def solve_no_br_layout(
             )
         return result
 
-    if force_no_wrap_single_region and _should_relax_block_box_no_wrap(
+    if force_no_wrap_single_region and not short_no_wrap and _should_relax_block_box_no_wrap(
         current_region,
         clean_text,
         current_font,

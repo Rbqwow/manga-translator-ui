@@ -830,7 +830,11 @@ async def validate_batch_translations(
             for rid, region, _page in expected_items:
                 region_count = _resolve_region_count(region)
                 trans_val = cleaned_map[rid]
-                if region_count >= 2 and not re.search(r"(\[BR\]|【BR】|<br\s*/?>)", trans_val, flags=re.IGNORECASE):
+                if (
+                    region_count >= 2
+                    and not helper._is_short_single_line_text(trans_val, region)
+                    and not re.search(r"(\[BR\]|【BR】|<br\s*/?>)", trans_val, flags=re.IGNORECASE)
+                ):
                     errors.append(
                         ValidationErrorItem(
                             id=rid,

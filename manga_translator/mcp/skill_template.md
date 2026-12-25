@@ -60,10 +60,11 @@ through the local MCP tools with zero external API keys.
      Cross-check OCR text against each numbered box in the image, fix OCR errors
      from visual context, and reflect speaker emotion/action.
    - **`text_on_demand`**: Text and confidence metadata are provided first.
-     Whenever a region ID appears in `low_confidence_ids`, looks like garbled OCR,
-     contains SFX/onomatopoeia, or lacks speaker/subject clarity, call
-     `get_page_preview(job_id, page_index, region_ids=[...])` (set `high_res=True`
-     for tiny or blurry text) before finalizing that batch.
+     Whenever a region ID appears in `low_confidence_ids`, looks like garbled OCR
+     or an ambiguous SFX fragment, or lacks speaker/subject clarity, call
+     `get_page_preview(job_id, page_index, region_ids=[...])` (batch multiple IDs
+     from the same page into one call; set `high_res=True` for tiny or blurry
+     text) before finalizing that batch.
    - **`text_only`**: Translate strictly from text and `prev_context`.
 4. **Disk fallback images**: Whenever a page reports `image_delivery_mode == "file_path"`
    or `get_page_preview` returns `delivery_mode == "file_path"`, read
@@ -94,8 +95,23 @@ When delegating batches to subagents, pass only the active task context (`job_id
 `effective_mode`, `guidelines`, and `glossary` if non-empty); omit disabled
 optional flags and skip negative instructions about unused features.
 
-- **`pending_pages <= 12`**: Complete the entire loop silently in the main session.
-- **`pending_pages > 12` and `max_parallel_batches == 1`** (Sequential Relay):
+- **`pending_pages <= batch_size`**, or **`max_parallel_batches == 1` and
+  `pending_pages <= 12`**: Complete the entire loop silently in the main session.
+- **`max_parallel_batches >= 2` and `pending_pages > batch_size`** (Parallel
+  Workers):
+  - If your host supports spawning subagents, launch up to
+    `min(max_parallel_batches, ceil(pending_pages / batch_size))` worker
+    subagents concurrently, each with a distinct `worker_id` (e.g., `"worker-1"`,
+    `"worker-2"`).
+  - Each worker polls `next_translation_batch` with its own distinct `worker_id`
+    (one lease at a time) and calls `release_batch(job_id, batch_id)` if exiting
+    early while holding a lease. Wait silently until all workers finish; if no
+    worker returned the final `done == true` summary, call
+    `next_translation_batch(job_id)` once to confirm completion and collect the
+    summary before reporting.
+  - If your host only supports a single session, process batches sequentially in
+    the main session.
+- **`max_parallel_batches == 1` and `pending_pages > 12`** (Sequential Relay):
   - Create the job in the main session and retain `job_id`, `guidelines`, and
     the latest `glossary`.
   - If your host supports spawning subagents, dispatch clean sequential relay
@@ -111,16 +127,6 @@ optional flags and skip negative instructions about unused features.
     the completion summary.
   - If your host only supports a single session, process batches sequentially in
     the main session, or resume with `job_id` via `next_translation_batch`.
-- **`max_parallel_batches >= 2`** (Parallel Workers):
-  - If your host supports spawning subagents, launch up to `max_parallel_batches`
-    worker subagents concurrently, each with a distinct `worker_id` (e.g.,
-    `"worker-1"`, `"worker-2"`).
-  - Each worker polls `next_translation_batch` with its own distinct `worker_id`
-    (one lease at a time) and calls `release_batch(job_id, batch_id)` if exiting
-    early while holding a lease. Wait silently until all workers finish before
-    reporting completion.
-  - If your host only supports a single session, process batches sequentially in
-    the main session.
 
 ## 5. Completion
 

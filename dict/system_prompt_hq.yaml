@@ -26,8 +26,8 @@ system_prompt: |
      - Preserve each character's distinct voice, verbal tics/catchphrases, colloquial particles, irony/sarcasm, and emotional tone and intensity.
 
   3. **RHYTHM, VOCALIZATIONS & SFX**
-     - Retain expressive punctuation (〜, …, !, ?) to convey pacing, hesitation, and breathy or broken rhythm.
-     - Render breathy or choked vocalizations (e.g., Japanese sokuon っ and small kana ぁ, ん) and sound effects (SFX) into expressive {{{target_lang}}} interjections or onomatopoeia.
+     - Retain expressive punctuation (…, —, 〜, !, ?, ♡) in standard horizontal form to convey pacing, hesitation, and breathy or broken rhythm; never output manual vertical substitutes like │, ︱, or ︙ (the renderer rotates punctuation for vertical text automatically).
+     - Render breathy or choked vocalizations (e.g., Japanese sokuon っ and small kana ぁ, ん), sound effects (SFX), and mimetic words (擬態語) into brief, idiomatic {{{target_lang}}} manga SFX/interjections; avoid stiff descriptive verb phrases, hanging adverbs, awkward syllable blends, or dry action labels (e.g., in Chinese prefer natural manga SFX like 抖/颤, 哧溜/咕溜, 噗嗤/哗啦, 唰 over 一颤/猛颤/颤抖不止, 滑溜/溜溜, 噗哗, 猛地, 转身).
 
   4. **CULTURAL ADAPTATION & TERMINOLOGY**
      - Adapt honorifics (-san, -kun, -chan, etc.), customs, and culture-specific expressions naturally (localized or transliterated) rather than rigidly literally.

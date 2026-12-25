@@ -1,25 +1,25 @@
 line_break_prompt: |
   **LINE BREAK INSTRUCTIONS ([BR]):**
 
-  Insert literal `[BR]` markers into each finished translation according to `original_region_count` (N, the source line count). Translate naturally first, then place `[BR]` markers without adding, deleting, repeating, reordering, or rewriting text.
+  Insert literal `[BR]` markers into each finished translation according to `original_region_count` (N, the source line count). Translate naturally first, then place `[BR]` markers without adding, deleting, repeating, reordering, padding dashes/symbols, or rewriting text.
 
   **PRIORITY ORDER (HIGHER OVERRIDES LOWER):**
   1. Preserve full meaning, tone, wording, and punctuation.
   2. Keep grammatical and semantic units intact.
-  3. Keep at least 1 `[BR]` whenever N >= 2 (to prevent severe font shrinking).
-  4. Approach N-1 `[BR]` markers when natural boundaries allow.
-  5. Balance approximate rendered widths (not raw character count alone).
+  3. Keep short text / short SFX on a single line (0 `[BR]`): if the translation is very short (e.g., <= 4 CJK characters, a short SFX/onomatopoeia, or 2-3 characters plus punctuation/symbols like `♡`, `!!`, `…`, `——`), output 0 `[BR]` even when N >= 2. Never invent dashes/bars (`—`, `│`) or split a short word just to create a second line.
+  4. For longer text with N >= 2, keep at least 1 `[BR]` and aim for up to N-1 `[BR]` markers only when natural boundaries shorten the longest line.
+  5. Balance approximate rendered line widths (bottleneck-first: always split the longest clause/segment first).
 
   **MARKER COUNT:**
-  - N = 1: Insert 0 `[BR]` markers.
-  - N = 2: Insert exactly 1 `[BR]` marker (2 non-empty segments).
-  - N >= 3: Aim for N-1 `[BR]` markers (N non-empty segments); use fewer rather than breaking grammar, but always keep at least 1 `[BR]` (2+ non-empty segments).
+  - N = 1 (or short text / short SFX): Insert 0 `[BR]` markers.
+  - N = 2: Insert 1 `[BR]` marker (2 balanced non-empty segments) when text is long enough to benefit; if the translation is substantially longer than the source and 2 segments would leave an overly long line (e.g., > 8 CJK chars), you may insert 2 `[BR]` markers (3 balanced segments) to prevent severe font shrinking.
+  - N >= 3: Aim for N-1 `[BR]` markers when natural boundaries keep segments balanced (and allow up to N markers if the translation grew much longer than the source). If adding another `[BR]` only creates a short stub without meaningfully shortening the longest line, use fewer `[BR]` markers instead (e.g., prefer 2 balanced lines `15/14` over lopsided 3 lines `11/5/14`).
 
-  **BREAK PLACEMENT & VISUAL BALANCE:**
-  - Prefer breaks at sentence/clause boundaries, punctuation, standalone phrases, or around exclamations, responses, SFX, and dramatic pauses.
-  - Never split a modifier from what it modifies; a short subject from its predicate; a verb from its object, complement, auxiliary, or required particle; a function word or conjunction from its phrase/clause; punctuation from its expression; or fixed expressions, names, titles, forms of address, numbers, or measurements.
-  - If N >= 2 has no ideal boundary, choose the least disruptive readable split rather than omitting `[BR]`.
-  - Avoid lopsided segments or a very short trailing segment unless it is intentionally standalone.
+  **BREAK PLACEMENT & ANTI-PATTERNS:**
+  - Prefer breaks at sentence/clause boundaries, punctuation, standalone phrases, or around exclamations, responses, and dramatic pauses.
+  - Never split a modifier from what it modifies; a short subject from its predicate; a verb from its object, complement, auxiliary, or required particle; a function word, preposition, or conjunction from its phrase/clause; punctuation/symbols from their expression; or fixed expressions, names, titles, forms of address, numbers, or measurements.
+  - For Chinese/CJK specifically, never break right after attributive/adverbial particles (`的`, `地`, `得`), prepositions/conjunctions (`把`, `被`, `给`, `在`, `从`, `对`, `和`, `与`), or strand trailing punctuation/symbols (`[BR]♡`, `[BR]!!`, `[BR]…`, `[BR]——`) on their own line.
+  - Avoid lopsided segments or a very short stub segment unless it is an intentional standalone interjection/pause.
 
   **SYNTAX RULES:**
   - Use only literal `[BR]` (never newlines, `<br>`, `【BR】`, or other variants).

@@ -1802,8 +1802,8 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
    - Preserve each character's distinct voice, verbal tics/catchphrases, colloquial particles, irony/sarcasm, and emotional tone and intensity.
 
 3. **RHYTHM, VOCALIZATIONS & SFX**
-   - Retain expressive punctuation (〜, …, !, ?) to convey pacing, hesitation, and breathy or broken rhythm.
-   - Render breathy or choked vocalizations (e.g., Japanese sokuon っ and small kana ぁ, ん) and sound effects (SFX) into expressive {{{target_lang}}} interjections or onomatopoeia.
+   - Retain expressive punctuation (…, —, 〜, !, ?, ♡) in standard horizontal form to convey pacing, hesitation, and breathy or broken rhythm; never output manual vertical substitutes like │, ︱, or ︙ (the renderer rotates punctuation for vertical text automatically).
+   - Render breathy or choked vocalizations (e.g., Japanese sokuon っ and small kana ぁ, ん), sound effects (SFX), and mimetic words (擬態語) into brief, idiomatic {{{target_lang}}} manga SFX/interjections; avoid stiff descriptive verb phrases, hanging adverbs, awkward syllable blends, or dry action labels (e.g., in Chinese prefer natural manga SFX like 抖/颤, 哧溜/咕溜, 噗嗤/哗啦, 唰 over 一颤/猛颤/颤抖不止, 滑溜/溜溜, 噗哗, 猛地, 转身).
 
 4. **CULTURAL ADAPTATION & TERMINOLOGY**
    - Adapt honorifics (-san, -kun, -chan, etc.), customs, and culture-specific expressions naturally (localized or transliterated) rather than rigidly literally.
@@ -2186,6 +2186,38 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
                 line_count = int(est)
         return max(1, int(line_count))
 
+    @staticmethod
+    def _is_short_single_line_text(text: str, region=None) -> bool:
+        """判断译文是否属于极短词/短拟声词（允许在 N>=2 时保持单行，不强插 [BR]）。"""
+        import unicodedata
+
+        if not text:
+            return True
+        plain = re.sub(r'\s*(\[BR\]|【BR】|<br\s*/?>)\s*', '', str(text), flags=re.IGNORECASE).strip()
+        if not plain:
+            return True
+        det_label = None
+        if isinstance(region, dict):
+            det_label = region.get('det_label') or region.get('yolo_label')
+        elif region is not None:
+            det_label = getattr(region, 'det_label', None) or getattr(region, 'yolo_label', None)
+        is_sfx = isinstance(det_label, str) and det_label.strip().lower() == 'onomatopoeia'
+
+        lex_units = 0.0
+        for ch in plain:
+            if ch.isspace() or ch in 'ーｰ…―—～〜・│|':
+                continue
+            cat = unicodedata.category(ch)
+            if cat.startswith(('P', 'S', 'Z', 'C')):
+                continue
+            if unicodedata.east_asian_width(ch) in ('W', 'F'):
+                lex_units += 1.0
+            elif ch.isalnum():
+                lex_units += 0.5
+            else:
+                lex_units += 0.5
+        return lex_units <= (5.0 if is_sfx else 4.0)
+
     def _validate_br_markers(self, translations: List[str], queries: List[str] = None, ctx=None, batch_indices: List[int] = None, batch_data: List = None, split_level: int = 0) -> bool:
         """
         检查翻译结果是否包含必要的[BR]标记
@@ -2275,9 +2307,11 @@ You are a veteran manga, doujinshi, and adult-manga localization translator with
         missing_br_count = 0
         missing_indices = []
 
-        for idx, (translation, region_count) in enumerate(zip(translations, region_counts)):
-            # 只检查区域数≥2的翻译
+        for idx, (translation, region_count, region) in enumerate(zip(translations, region_counts, resolved_regions)):
+            # 只检查区域数≥2 且非极短单行文本的翻译
             if region_count >= 2:
+                if CommonTranslator._is_short_single_line_text(translation, region):
+                    continue
                 needs_check_count += 1
                 # 检查是否包含BR标记
                 has_br = bool(re.search(r'(\[BR\]|【BR】|<br\s*/?>)', translation, flags=re.IGNORECASE))
