@@ -1844,7 +1844,7 @@ def det_rearrange_forward(
                 if result_path_fn:
                     debug_path = result_path_fn(f'rearrange_{ii}.png')
                 else:
-                    debug_path = f'result/rearrange_{ii}.png'
+                    debug_path = f'logs/debug/rearrange_{ii}.png'
                 imwrite_unicode(debug_path, p[..., ::-1], logger)
         return batches, batch_pad_sizes
 
@@ -1860,9 +1860,9 @@ def det_rearrange_forward(
 
     if verbose:
         if result_path_fn:
-            print(f'Input image will be rearranged to square batches before fed into network.\n Rearranged batches will be saved to result/{result_path_fn("rearrange_*.png")}')
+            print(f'Input image will be rearranged to square batches before fed into network.\n Rearranged batches will be saved to {result_path_fn("rearrange_*.png")}')
         else:
-            print('Input image will be rearranged to square batches before fed into network.\n Rearranged batches will be saved to result/rearrange_%d.png')
+            print('Input image will be rearranged to square batches before fed into network.\n Rearranged batches will be saved to logs/debug/rearrange_%d.png')
 
     batches, batch_pad_sizes = _patch2batches(patch_arr)
 

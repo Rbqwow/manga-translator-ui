@@ -113,7 +113,7 @@ class Model48pxCTCOCR(OfflineOCR):
                 W = valid_region_imgs[i].shape[1]
                 region[i, :, : W, :] = valid_region_imgs[i]
                 if verbose:
-                    ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'result/ocrs/')
+                    ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'logs/debug/ocrs/')
                     os.makedirs(ocr_result_dir, exist_ok=True)
                     if quadrilaterals[idx][1] == 'v':
                         imwrite_unicode(os.path.join(ocr_result_dir, f'{ix-N+i}.png'), cv2.rotate(cv2.cvtColor(region[i, :, :, :], cv2.COLOR_RGB2BGR), cv2.ROTATE_90_CLOCKWISE), self.logger)

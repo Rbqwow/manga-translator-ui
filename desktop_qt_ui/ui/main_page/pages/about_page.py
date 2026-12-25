@@ -594,7 +594,7 @@ def create_about_page(self) -> QWidget:
     directory_grid.setHorizontalSpacing(20)
     directory_grid.setVerticalSpacing(12)
     directory_grid.setColumnStretch(0, 1)
-    _add_resource_row(self, directory_grid, 0, "Logs Directory", "result")
+    _add_resource_row(self, directory_grid, 0, "Logs Directory", "logs")
     _add_resource_row(self, directory_grid, 1, "Configuration Directory", "config")
     _add_resource_row(self, directory_grid, 2, "Prompts Directory", "dict")
     directories_layout.addLayout(directory_grid)

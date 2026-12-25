@@ -2758,12 +2758,12 @@ class TranslationWorker(QObject):
             return "\n".join(wrapped_lines)
 
         def _current_log_file_path() -> str:
-            for handler in reversed(logging.getLogger().handlers):
-                if isinstance(handler, logging.FileHandler):
-                    path = str(getattr(handler, "baseFilename", "") or "").strip()
-                    if path:
-                        return os.path.normpath(os.path.abspath(path))
-            return os.path.normpath(os.path.abspath(os.path.join("result", "log_*.txt")))
+            from services.log_service import get_active_log_file_path
+
+            active_path = get_active_log_file_path()
+            if active_path:
+                return active_path
+            return os.path.normpath(os.path.abspath(os.path.join("logs", "log_*.txt")))
 
         i18n = get_i18n_manager()
 

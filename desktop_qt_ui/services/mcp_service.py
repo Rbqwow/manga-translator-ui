@@ -830,7 +830,7 @@ class McpService(QObject):
         active_path = get_active_log_file_path()
         if active_path:
             return os.path.dirname(active_path)
-        return os.path.normpath(os.path.abspath(os.path.join(self.root_dir, "result")))
+        return os.path.normpath(os.path.abspath(os.path.join(self.root_dir, "logs")))
 
     def shutdown(self) -> None:
         with self._lock:

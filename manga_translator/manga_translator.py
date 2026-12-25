@@ -3103,12 +3103,12 @@ class MangaTranslator:
             image_subfolder = self._get_image_subfolder()
             if image_subfolder:
                 if self.result_sub_folder:
-                    ocr_result_dir = os.path.join(BASE_PATH, 'result', self.result_sub_folder, image_subfolder, 'ocrs')
+                    ocr_result_dir = os.path.join(BASE_PATH, 'logs', 'debug', self.result_sub_folder, image_subfolder, 'ocrs')
                 else:
-                    ocr_result_dir = os.path.join(BASE_PATH, 'result', image_subfolder, 'ocrs')
+                    ocr_result_dir = os.path.join(BASE_PATH, 'logs', 'debug', image_subfolder, 'ocrs')
                 os.makedirs(ocr_result_dir, exist_ok=True)
             else:
-                ocr_result_dir = os.path.join(BASE_PATH, 'result', self.result_sub_folder, 'ocrs')
+                ocr_result_dir = os.path.join(BASE_PATH, 'logs', 'debug', self.result_sub_folder, 'ocrs')
                 os.makedirs(ocr_result_dir, exist_ok=True)
         else:
             # 非verbose模式下使用临时目录或不创建OCR结果目录
@@ -4100,31 +4100,25 @@ class MangaTranslator:
 
     def _result_path(self, path: str) -> str:
         """
-        Returns path to result folder where intermediate images are saved when using verbose flag
-        or web mode input/result images are cached.
+        Returns path under logs/debug where verbose intermediate debug artifacts are saved.
         """
+        debug_root = os.path.join(BASE_PATH, 'logs', 'debug')
         # 只有在verbose模式下才使用图片级子文件夹
         if self.verbose:
             image_subfolder = self._get_image_subfolder()
             if image_subfolder:
                 if self.result_sub_folder:
-                    result_path = os.path.join(BASE_PATH, 'result', self.result_sub_folder, image_subfolder, path)
+                    result_path = os.path.join(debug_root, self.result_sub_folder, image_subfolder, path)
                 else:
-                    result_path = os.path.join(BASE_PATH, 'result', image_subfolder, path)
+                    result_path = os.path.join(debug_root, image_subfolder, path)
                 # 确保目录存在
                 os.makedirs(os.path.dirname(result_path), exist_ok=True)
                 return result_path
         
-        # 在server/web模式下（result_sub_folder为空）且为非verbose模式时
-        # 需要创建一个子文件夹来保存final.png
         if not self.result_sub_folder:
-            # When no subfolder is specified (like in desktop-ui mode),
-            # the 'path' parameter is expected to be an absolute path to the output file.
-            # Therefore, we don't join it with BASE_PATH.
-            base_dir = os.path.join(BASE_PATH, 'result')
-            result_path = os.path.join(base_dir, path)
+            result_path = os.path.join(debug_root, path)
         else:
-            result_path = os.path.join(BASE_PATH, 'result', self.result_sub_folder, path)
+            result_path = os.path.join(debug_root, self.result_sub_folder, path)
         
         # 确保目录存在
         dir_to_create = os.path.dirname(result_path)

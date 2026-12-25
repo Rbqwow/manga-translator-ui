@@ -864,22 +864,26 @@ class MainWindow(FluentWindow):
             self.logger.error(f"_show_error_dialog error: {e}", exc_info=True)
 
     def _resolve_log_folder_from_message(self, message: str) -> str:
-        match = re.search(r"日志文件[：:]\s*(.+)", str(message or ""))
+        match = re.search(
+            r"(?:日志文件|記錄檔|Log file|Archivo de registro|Fichier journal|ログファイル|로그 파일)\s*[：:]\s*(.+)",
+            str(message or ""),
+            re.IGNORECASE,
+        )
         if match:
             log_path = match.group(1).strip()
             log_path = log_path.splitlines()[0].strip()
             if log_path:
                 return os.path.dirname(os.path.normpath(os.path.abspath(log_path)))
-        for handler in reversed(logging.getLogger().handlers):
-            if isinstance(handler, logging.FileHandler):
-                log_path = str(getattr(handler, "baseFilename", "") or "").strip()
-                if log_path:
-                    return os.path.dirname(os.path.normpath(os.path.abspath(log_path)))
-        return os.path.normpath(os.path.abspath(os.path.join(os.getcwd(), "result")))
+        from services.log_service import get_active_log_file_path
+
+        active_log_path = get_active_log_file_path()
+        if active_log_path:
+            return os.path.dirname(active_log_path)
+        return os.path.normpath(os.path.abspath(os.path.join(os.getcwd(), "logs")))
 
     def _open_log_folder(self, folder: str):
         target = os.path.normpath(
-            os.path.abspath(folder or os.path.join(os.getcwd(), "result"))
+            os.path.abspath(folder or os.path.join(os.getcwd(), "logs"))
         )
         os.makedirs(target, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(target))

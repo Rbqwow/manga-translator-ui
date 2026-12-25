@@ -776,11 +776,11 @@ def format_diagnosis_report(result: DiagnosisResult, zh: bool | None = None) -> 
         if use_zh:
             lines.append("  * 故障模块指向 PyTorch / CUDA / ONNX 或显卡驱动，而非外部输入法/覆盖层注入。")
             lines.append("  1. 更新显卡驱动，确认当前 PyTorch 后端（CUDA/CPU/ROCm）与硬件匹配。")
-            lines.append("  2. 运行 Win-Install-or-Update.bat 选择 [1] Install 修复依赖，或检查 result\\log_*.txt。")
+            lines.append("  2. 运行 Win-Install-or-Update.bat 选择 [1] Install 修复依赖，或检查 logs\\log_*.txt。")
         else:
             lines.append("  * Fault points to PyTorch / CUDA / ONNX or GPU driver.")
             lines.append("  1. Update your GPU driver and confirm the installed PyTorch backend matches your hardware.")
-            lines.append("  2. Run Win-Install-or-Update.bat -> [1] Install to repair dependencies, and inspect result\\log_*.txt.")
+            lines.append("  2. Run Win-Install-or-Update.bat -> [1] Install to repair dependencies, and inspect logs\\log_*.txt.")
 
     elif result.ntstatus in (0xC0000135, 0xC0000139, 0xC000007B):
         if use_zh:
@@ -793,10 +793,10 @@ def format_diagnosis_report(result: DiagnosisResult, zh: bool | None = None) -> 
     elif result.ntstatus == 0xC000001D:
         if use_zh:
             lines.append("  1. 当前 CPU 可能不支持部分二进制依赖所需的指令集（如 AVX2）。")
-            lines.append("  2. 请查看 result\\log_*.txt 并在 Issue 中附带 CPU 型号与故障模块信息。")
+            lines.append("  2. 请查看 logs\\log_*.txt 并在 Issue 中附带 CPU 型号与故障模块信息。")
         else:
             lines.append("  1. Your CPU may lack required instruction set extensions (such as AVX2).")
-            lines.append("  2. Check result\\log_*.txt and include your CPU model and fault module when reporting.")
+            lines.append("  2. Check logs\\log_*.txt and include your CPU model and fault module when reporting.")
 
     elif result.injection_suspected:
         if use_zh:
@@ -824,10 +824,10 @@ def format_diagnosis_report(result: DiagnosisResult, zh: bool | None = None) -> 
 
     else:
         if use_zh:
-            lines.append("  1. 查看最新日志 result\\log_*.txt，或按 Win+R 运行 eventvwr.msc -> Windows 日志 -> 应用程序 查看 Application Error 详情。")
+            lines.append("  1. 查看最新日志 logs\\log_*.txt，或按 Win+R 运行 eventvwr.msc -> Windows 日志 -> 应用程序 查看 Application Error 详情。")
             lines.append("  2. 可先运行 Win-Install-or-Update.bat 选择 [1] Install 修复环境依赖。")
         else:
-            lines.append("  1. Inspect the latest result\\log_*.txt or open eventvwr.msc -> Windows Logs -> Application for Application Error details.")
+            lines.append("  1. Inspect the latest logs\\log_*.txt or open eventvwr.msc -> Windows Logs -> Application for Application Error details.")
             lines.append("  2. Try running Win-Install-or-Update.bat -> [1] Install to repair dependencies.")
 
     lines.append(sep)

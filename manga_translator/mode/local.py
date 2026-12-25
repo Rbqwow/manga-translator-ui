@@ -126,7 +126,7 @@ async def translate_files(input_paths, output_dir, config_service, verbose=False
     # 添加文件日志（与 Qt UI 相同位置和格式）
     from datetime import datetime
     
-    log_dir = ROOT_DIR / 'result'
+    log_dir = ROOT_DIR / 'logs'
     log_dir.mkdir(exist_ok=True)
     
     # 生成带时间戳的日志文件名（与 Qt UI 格式一致）

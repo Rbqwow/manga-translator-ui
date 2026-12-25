@@ -8,6 +8,7 @@ import io
 import logging
 import os
 import secrets
+import shutil
 import tempfile
 import zipfile
 from functools import partial
@@ -1029,11 +1030,10 @@ async def import_json_and_render(req: Request, image: UploadFile = File(...), js
     env_vars = await apply_user_env_vars(user_env_vars, conf, admin_settings, username)
     conf._user_env_vars = env_vars
     
-    # Use temporary filename
+    # Use isolated temporary directory so temporary import files never pollute root result/
     temp_name = f"temp_{secrets.token_hex(8)}"
-    # Create temporary image path (in current directory or result directory)
-    temp_image_path = os.path.join("result", f"{temp_name}.png")
-    os.makedirs("result", exist_ok=True)
+    temp_dir = tempfile.mkdtemp(prefix="mtr_import_")
+    temp_image_path = os.path.join(temp_dir, f"{temp_name}.png")
     
     # Save JSON to temporary file
     work_dir = get_work_dir(temp_image_path)
@@ -1041,6 +1041,7 @@ async def import_json_and_render(req: Request, image: UploadFile = File(...), js
     os.makedirs(json_dir, exist_ok=True)
     
     json_path = os.path.join(json_dir, f"{temp_name}_translations.json")
+    temp_image = None
     
     try:
         # Write JSON file
@@ -1048,8 +1049,8 @@ async def import_json_and_render(req: Request, image: UploadFile = File(...), js
             f.write(json_content)
         
         # Save image to temporary location (using same name)
-        temp_image = open_pil_image(io.BytesIO(img_bytes), eager=False)
-        temp_image.save(temp_image_path)
+        with open_pil_image(io.BytesIO(img_bytes), eager=False) as loaded_image:
+            loaded_image.save(temp_image_path)
         
         # Reload image and set name attribute
         temp_image = open_pil_image(temp_image_path, eager=False)
@@ -1059,30 +1060,20 @@ async def import_json_and_render(req: Request, image: UploadFile = File(...), js
         ctx = await get_ctx(req, conf, temp_image, "load_text")
         
         if ctx.result:
-            response = _png_response_from_ctx(ctx, "Failed to render image", conf)
-            
-            # Clean up temporary files
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
-            
-            return response
-        else:
-            # Clean up temporary files
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
-            raise HTTPException(500, detail="Failed to render image")
+            return _png_response_from_ctx(ctx, "Failed to render image", conf)
+        raise HTTPException(500, detail="Failed to render image")
     
+    except HTTPException:
+        raise
     except Exception as e:
-        # Clean up temporary files
-        if os.path.exists(json_path):
-            os.unlink(json_path)
-        if 'temp_image_path' in locals() and os.path.exists(temp_image_path):
-            os.unlink(temp_image_path)
         raise HTTPException(500, detail=f"Error importing and rendering: {str(e)}")
+    finally:
+        if temp_image is not None:
+            try:
+                temp_image.close()
+            except Exception:
+                pass
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @router.post("/import/txt", response_class=StreamingResponse, tags=["api", "import"])
@@ -1116,11 +1107,10 @@ async def import_txt_and_render(req: Request, image: UploadFile = File(...), txt
     json_content = await json_file.read()
     conf = parse_config(config)
     
-    # Use temporary filename
+    # Use isolated temporary directory so temporary import files never pollute root result/
     temp_name = f"temp_{secrets.token_hex(8)}"
-    # Create temporary image path (in result directory)
-    temp_image_path = os.path.join("result", f"{temp_name}.png")
-    os.makedirs("result", exist_ok=True)
+    temp_dir = tempfile.mkdtemp(prefix="mtr_import_")
+    temp_image_path = os.path.join(temp_dir, f"{temp_name}.png")
     
     # Create work directory
     work_dir = get_work_dir(temp_image_path)
@@ -1129,6 +1119,7 @@ async def import_txt_and_render(req: Request, image: UploadFile = File(...), txt
     
     json_path = os.path.join(json_dir, f"{temp_name}_translations.json")
     temp_txt_path = os.path.join(work_dir, f"{temp_name}_temp.txt")
+    temp_image = None
     
     try:
         # Save original JSON file
@@ -1160,8 +1151,8 @@ async def import_txt_and_render(req: Request, image: UploadFile = File(...), txt
             raise HTTPException(400, detail=import_result)
         
         # Save image to temporary location
-        temp_image = open_pil_image(io.BytesIO(img_bytes), eager=False)
-        temp_image.save(temp_image_path)
+        with open_pil_image(io.BytesIO(img_bytes), eager=False) as loaded_image:
+            loaded_image.save(temp_image_path)
         
         # Reload image and set name attribute
         temp_image = open_pil_image(temp_image_path, eager=False)
@@ -1171,30 +1162,20 @@ async def import_txt_and_render(req: Request, image: UploadFile = File(...), txt
         ctx = await get_ctx(req, conf, temp_image, "load_text")
         
         if ctx.result:
-            response = _png_response_from_ctx(ctx, "Failed to render image", conf)
-            
-            # Clean up temporary files
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
-            
-            return response
-        else:
-            # Clean up temporary files
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
-            raise HTTPException(500, detail="Failed to render image")
+            return _png_response_from_ctx(ctx, "Failed to render image", conf)
+        raise HTTPException(500, detail="Failed to render image")
     
+    except HTTPException:
+        raise
     except Exception as e:
-        # Clean up temporary files
-        if os.path.exists(json_path):
-            os.unlink(json_path)
-        if 'temp_image_path' in locals() and os.path.exists(temp_image_path):
-            os.unlink(temp_image_path)
         raise HTTPException(500, detail=f"Error importing and rendering: {str(e)}")
+    finally:
+        if temp_image is not None:
+            try:
+                temp_image.close()
+            except Exception:
+                pass
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @router.post("/import/json/stream", response_class=StreamingResponse, tags=["api", "import", "stream"])
@@ -1214,11 +1195,10 @@ async def import_json_and_render_stream(req: Request, image: UploadFile = File(.
     conf._user_env_vars = env_vars
     conf._username = username
     
-    # Use temporary filename
+    # Use isolated temporary directory; cleaned up when while_streaming finishes
     temp_name = f"temp_{secrets.token_hex(8)}"
-    # Create temporary image path (in result directory)
-    temp_image_path = os.path.join("result", f"{temp_name}.png")
-    os.makedirs("result", exist_ok=True)
+    temp_dir = tempfile.mkdtemp(prefix="mtr_import_")
+    temp_image_path = os.path.join(temp_dir, f"{temp_name}.png")
     
     # Save JSON to temporary file
     work_dir = get_work_dir(temp_image_path)
@@ -1226,6 +1206,7 @@ async def import_json_and_render_stream(req: Request, image: UploadFile = File(.
     os.makedirs(json_dir, exist_ok=True)
     
     json_path = os.path.join(json_dir, f"{temp_name}_translations.json")
+    temp_image = None
     
     try:
         # Write JSON file
@@ -1233,28 +1214,30 @@ async def import_json_and_render_stream(req: Request, image: UploadFile = File(.
             f.write(json_content)
         
         # Save image to temporary location
-        temp_image = open_pil_image(io.BytesIO(img), eager=False)
-        temp_image.save(temp_image_path)
+        with open_pil_image(io.BytesIO(img), eager=False) as loaded_image:
+            loaded_image.save(temp_image_path)
         
         # Reload image and set name attribute
         temp_image = open_pil_image(temp_image_path, eager=False)
         temp_image.name = temp_image_path
         
-        # Use streaming translation, pass PIL Image object
-        # Note: Cannot delete files in finally block during streaming response
-        # Temporary files will accumulate in result directory, need periodic cleanup
-        # 并发控制在 while_streaming 内部处理
+        # 并发控制与临时目录清理均在 while_streaming 内部处理
         return await while_streaming(
-            req, partial(transform_to_image, config=conf), conf, temp_image, "load_text", image.filename
+            req,
+            partial(transform_to_image, config=conf),
+            conf,
+            temp_image,
+            "load_text",
+            image.filename,
+            cleanup_dirs=[temp_dir],
         )
     
     except Exception as _e:
-        # Only clean up temporary files on error
+        # Only clean up temporary files on error before stream starts
         try:
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
+            if temp_image is not None:
+                temp_image.close()
+            shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception:
             pass  # Ignore cleanup errors
         raise
@@ -1291,11 +1274,10 @@ async def import_txt_and_render_stream(req: Request, image: UploadFile = File(..
     conf._user_env_vars = env_vars
     conf._username = username
     
-    # Use temporary filename
+    # Use isolated temporary directory; cleaned up when while_streaming finishes
     temp_name = f"temp_{secrets.token_hex(8)}"
-    # Create temporary image path (in result directory)
-    temp_image_path = os.path.join("result", f"{temp_name}.png")
-    os.makedirs("result", exist_ok=True)
+    temp_dir = tempfile.mkdtemp(prefix="mtr_import_")
+    temp_image_path = os.path.join(temp_dir, f"{temp_name}.png")
     
     # Create work directory
     work_dir = get_work_dir(temp_image_path)
@@ -1304,6 +1286,7 @@ async def import_txt_and_render_stream(req: Request, image: UploadFile = File(..
     
     json_path = os.path.join(json_dir, f"{temp_name}_translations.json")
     temp_txt_path = os.path.join(work_dir, f"{temp_name}_temp.txt")
+    temp_image = None
     
     try:
         # Save original JSON file
@@ -1335,27 +1318,30 @@ async def import_txt_and_render_stream(req: Request, image: UploadFile = File(..
             raise HTTPException(400, detail=import_result)
         
         # Save image to temporary location
-        temp_image = open_pil_image(io.BytesIO(img), eager=False)
-        temp_image.save(temp_image_path)
+        with open_pil_image(io.BytesIO(img), eager=False) as loaded_image:
+            loaded_image.save(temp_image_path)
         
         # Reload image and set name attribute
         temp_image = open_pil_image(temp_image_path, eager=False)
         temp_image.name = temp_image_path
         
-        # Use streaming translation, pass PIL Image object
-        # Note: Cannot delete files in finally block during streaming response
-        # Temporary files will accumulate in result directory, need periodic cleanup
+        # 临时目录清理在 while_streaming 结束时自动执行
         return await while_streaming(
-            req, partial(transform_to_image, config=conf), conf, temp_image, "load_text", image.filename
+            req,
+            partial(transform_to_image, config=conf),
+            conf,
+            temp_image,
+            "load_text",
+            image.filename,
+            cleanup_dirs=[temp_dir],
         )
     
     except Exception as _e:
-        # Only clean up temporary files on error
+        # Only clean up temporary files on error before stream starts
         try:
-            if os.path.exists(json_path):
-                os.unlink(json_path)
-            if os.path.exists(temp_image_path):
-                os.unlink(temp_image_path)
+            if temp_image is not None:
+                temp_image.close()
+            shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception:
             pass  # Ignore cleanup errors
         raise

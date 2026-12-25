@@ -185,7 +185,7 @@ def global_exception_handler(exc_type, exc_value, exc_traceback):
     # 格式化异常信息
     error_msg = ''.join(traceback.format_exception(exc_type, exc_value, exc_traceback))
     
-    # 记录到日志（会写入 result/log_*.txt）
+    # 记录到日志（会写入 logs/log_*.txt）
     logging.critical(f"Unhandled exception caused the application to crash:\n{error_msg}")
     
     # 同时输出到控制台（确保能看到）
@@ -301,11 +301,11 @@ def main():
     # --- 日志文件配置 ---
     from datetime import datetime
     
-    # 日志目录放在 app.exe 同级的 result/ 下
+    # 日志目录放在 app.exe 同级的 logs/ 下
     if getattr(sys, 'frozen', False):
-        log_dir = os.path.join(os.path.dirname(sys.executable), 'result')
+        log_dir = os.path.join(os.path.dirname(sys.executable), 'logs')
     else:
-        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'result')
+        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'logs')
     log_dir = os.path.normpath(os.path.abspath(log_dir))
     os.makedirs(log_dir, exist_ok=True)
     

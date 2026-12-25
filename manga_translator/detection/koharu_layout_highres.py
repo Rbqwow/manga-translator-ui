@@ -2498,7 +2498,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
                     debug_path = (
                         result_path_fn(f"rearrange_{slice_idx}.png")
                         if result_path_fn
-                        else f"result/rearrange_{slice_idx}.png"
+                        else f"logs/debug/rearrange_{slice_idx}.png"
                     )
                     parent_dir = os.path.dirname(debug_path)
                     if parent_dir:

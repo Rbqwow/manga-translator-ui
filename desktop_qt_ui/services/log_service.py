@@ -321,7 +321,7 @@ class LogService:
         self.max_recent_logs = _RECENT_LOGS.maxlen
         
         # 注意：不再自动创建日志目录，由调用方根据需要创建
-        # 实际日志文件写入到 result 目录，由 main.py 管理
+        # 实际日志文件写入到 logs 目录，由 main.py 管理
         
         # 初始化主日志器
         self._setup_main_logger()
@@ -631,7 +631,11 @@ class LogService:
             cleaned_files = []
             for root, dirs, files in os.walk(self.log_dir):
                 for file in files:
-                    if file.endswith('.log') or file.endswith('.log.1'):
+                    if (
+                        file.endswith('.log')
+                        or file.endswith('.log.1')
+                        or (file.startswith('log_') and file.endswith('.txt'))
+                    ):
                         file_path = os.path.join(root, file)
                         if os.path.getmtime(file_path) < cutoff_time:
                             os.remove(file_path)

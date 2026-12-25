@@ -13,8 +13,8 @@ body:
         涉及隐私或密钥请先脱敏（例如 API Key、账号、路径中的用户名）。
         
         常用文件路径（当前版本）：
-        - 日志（开发环境）：`result/log_*.txt`
-        - 日志（打包环境）：`result/log_*.txt`
+        - 日志（开发环境）：`logs/log_*.txt`
+        - 日志（打包环境）：`logs/log_*.txt`
         - 主配置：`config/config.json`
         - 配置模板：`config/config-example.json`
         - 翻译器配置：`config/config/translators.json`
@@ -120,10 +120,10 @@ body:
     id: logs
     attributes:
       label: 日志（必须提供）
-      description: 至少提供一段报错日志和时间点；建议上传完整日志文件。开发版和打包版均优先提供 result/log_*.txt
+      description: 至少提供一段报错日志和时间点；建议上传完整日志文件。开发版和打包版均优先提供 logs/log_*.txt
       placeholder: |
         - 日志文件路径:
-          - result/log_20260228003000.txt
+          - logs/log_20260228003000.txt
         - 发生时间:
         - 关键报错片段:
         ```text

@@ -25,7 +25,6 @@ services:
       # 持久化数据
       - ./data/fonts:/app/fonts
       - ./data/dict:/app/dict
-      - ./data/result:/app/result
       - ./data/models:/app/models
       - ./data/logs:/app/logs
       - ./data/server:/app/manga_translator/server/data
@@ -76,7 +75,6 @@ services:
       # 持久化数据
       - ./data/fonts:/app/fonts
       - ./data/dict:/app/dict
-      - ./data/result:/app/result
       - ./data/models:/app/models
       - ./data/logs:/app/logs
       - ./data/server:/app/manga_translator/server/data

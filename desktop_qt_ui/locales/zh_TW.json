@@ -1119,7 +1119,7 @@
   "desc_app_theme": "介面主題。支援淺色、深色、灰色、海洋、森林、落日、玫瑰和跟隨系統。",
   "desc_app_auto_check_updates": "啟動後自動檢查是否有新版本。",
   "desc_app_use_system_proxy": "讓 API 測試、翻譯、OCR、AI 渲染和 AI 上色使用作業系統代理；每個請求位址會分別套用 PAC 與略過規則。",
-  "desc_cli_verbose": "Qt UI 啟動時，無論此項是否開啟，都會在 result/ 目錄建立 log_時間戳.txt 執行日誌。\n\n開啟後，主控台會顯示 DEBUG 層級資訊；每張已處理圖片還會建立帶時間戳的偵錯資料夾，儲存輸入圖、偵測/OCR、修復和排版等偵錯快取/中間檔案。這些檔案可能很多並佔用大量磁碟空間，建議只在排查問題時開啟。\n\n清理方法：先關閉 Qt UI，再到 result/ 目錄刪除不需要的 log_*.txt 和帶時間戳的偵錯資料夾即可。",
+  "desc_cli_verbose": "Qt UI 啟動時，無論此項是否開啟，都會在 logs/ 目錄建立 log_時間戳.txt 執行日誌。\n\n開啟後，主控台會顯示 DEBUG 層級資訊；每張已處理圖片還會在 logs/debug/ 下建立帶時間戳的偵錯資料夾，儲存輸入圖、偵測/OCR、修復和排版等偵錯快取/中間檔案。這些檔案可能很多並佔用大量磁碟空間，建議只在排查問題時開啟。\n\n清理方法：先關閉 Qt UI，再到 logs/ 目錄刪除不需要的 log_*.txt 和 debug/ 偵錯資料夾即可。",
   "desc_cli_ignore_errors": "遇到錯誤時忽略並繼續處理後續圖片，不中斷整個任務。",
   "desc_cli_use_gpu": "啟用 GPU 加速（支援 CUDA / ROCm / Apple Silicon MPS），可大幅提升處理速度。",
   "desc_cli_disable_onnx_gpu": "停用 ONNX Runtime GPU 加速。如果 GPU 模式出現相容問題，可嘗試啟用此選項。",

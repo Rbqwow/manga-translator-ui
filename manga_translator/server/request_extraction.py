@@ -542,7 +542,15 @@ async def get_ctx(req: Request, config: Config, image: str|bytes, workflow: str 
         # 这里只需要处理本函数创建的局部资源
 
 
-async def while_streaming(req: Request, transform, config: Config, image: bytes | str, workflow: str = "normal", original_filename: str = None):
+async def while_streaming(
+    req: Request,
+    transform,
+    config: Config,
+    image: bytes | str,
+    workflow: str = "normal",
+    original_filename: str = None,
+    cleanup_dirs: list[str] | None = None,
+):
     """Streaming translation with concurrency control."""
     from manga_translator.server.core.config_manager import (
         reload_admin_settings_if_changed,
@@ -820,6 +828,10 @@ async def while_streaming(req: Request, transform, config: Config, image: bytes 
                         pil_image.close()
                     except Exception:
                         pass
+
+                for cleanup_dir in cleanup_dirs or ():
+                    if cleanup_dir and os.path.exists(cleanup_dir):
+                        shutil.rmtree(cleanup_dir, ignore_errors=True)
                 
                 # 注意：不要调用 translator.unload_models()
                 # 模型位于进程级缓存中，应保留复用；任务实例本身随请求释放。

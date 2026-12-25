@@ -97,8 +97,8 @@ class MangaTranslatorWS(MangaTranslator):
             await server_send_status(websocket, task.id, 'pending')
 
             if self.verbose:
-                await aioshutil.rmtree(f'result/{task.id}', ignore_errors=True)
-                await os.makedirs(f'result/{task.id}', exist_ok=True)
+                await aioshutil.rmtree(f'logs/debug/{task.id}', ignore_errors=True)
+                await os.makedirs(f'logs/debug/{task.id}', exist_ok=True)
 
             params = {
                 'target_lang': task.target_language,

@@ -428,8 +428,11 @@ class YOLOOBBDetector(OfflineDetector):
                     debug_path = (
                         result_path_fn(f"yolo_rearrange_{ii}.png")
                         if result_path_fn
-                        else f"result/yolo_rearrange_{ii}.png"
+                        else f"logs/debug/yolo_rearrange_{ii}.png"
                     )
+                    parent_dir = os.path.dirname(debug_path)
+                    if parent_dir:
+                        os.makedirs(parent_dir, exist_ok=True)
                     imwrite_unicode(debug_path, patch[..., ::-1], logger)
                 except Exception as e:
                     self.logger.error(f"Failed to save YOLO debug image: {e}")

@@ -130,7 +130,7 @@ class Model48pxOCR(OfflineOCR):
                 region[i, :, : W, :] = valid_region_imgs[i]
                 if verbose:
                     # 保存OCR调试图片，使用优化的保存方式
-                    ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'result/ocrs/')
+                    ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'logs/debug/ocrs/')
                     os.makedirs(ocr_result_dir, exist_ok=True)
                     
                     # 转换图片数据

@@ -319,7 +319,7 @@ class ModelPaddleOCR(OfflineOCR):
 
         # Prepare debug output directory if verbose
         if verbose:
-            ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'result/ocrs/')
+            ocr_result_dir = os.environ.get('MANGA_OCR_RESULT_DIR', 'logs/debug/ocrs/')
             os.makedirs(ocr_result_dir, exist_ok=True)
 
         for i, textline in enumerate(textlines):

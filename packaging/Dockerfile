@@ -94,7 +94,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # 创建必要的目录，并由代码内置模板生成所有运行时配置表和提示词表。
 # 这些文件属于用户配置且多被 .gitignore 忽略，不能依赖宿主机已有文件。
-RUN mkdir -p /app/result /app/models /app/logs /app/config && \
+RUN mkdir -p /app/models /app/logs /app/config && \
     python -c "from manga_translator.runtime_files import ensure_runtime_files; print(ensure_runtime_files())"
 
 # 备份默认数据以便在挂载空卷时恢复

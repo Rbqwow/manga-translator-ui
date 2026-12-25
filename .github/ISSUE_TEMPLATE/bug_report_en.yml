@@ -13,8 +13,8 @@ body:
         Redact private or sensitive information first (for example: API keys, account IDs, or usernames in file paths).
 
         Common file paths in the current version:
-        - Logs (dev environment): `result/log_*.txt`
-        - Logs (packaged build): `result/log_*.txt`
+        - Logs (dev environment): `logs/log_*.txt`
+        - Logs (packaged build): `logs/log_*.txt`
         - Main config: `config/config.json`
         - Config template: `config/config-example.json`
         - Translator config: `config/config/translators.json`
@@ -120,10 +120,10 @@ body:
     id: logs
     attributes:
       label: Logs (required)
-      description: Include at least one relevant error snippet and the timestamp; uploading the full log file is recommended. Prefer `result/log_*.txt` in both development and packaged builds.
+      description: Include at least one relevant error snippet and the timestamp; uploading the full log file is recommended. Prefer `logs/log_*.txt` in both development and packaged builds.
       placeholder: |
         - Log file path:
-          - result/log_20260228003000.txt
+          - logs/log_20260228003000.txt
         - Time of occurrence:
         - Relevant error snippet:
         ```text
