@@ -1534,5 +1534,9 @@
   "Clear Selected": "Effacer la sélection",
   "Search fonts…": "Rechercher des polices…",
   "label_translation_concurrency": "Concurrence de traduction",
-  "desc_cli_translation_concurrency": "Nombre de lots de traduction exécutés simultanément lorsque le traitement concurrent est activé (1-32, par défaut 3). La taille du lot contrôle le nombre d'images par requête. Chaque lot utilise les pages précédentes déjà terminées à son démarrage ; définissez 1 pour conserver le contexte séquentiel complet."
+  "desc_cli_translation_concurrency": "Nombre de lots de traduction exécutés simultanément lorsque le traitement concurrent est activé (1-32, par défaut 3). La taille du lot contrôle le nombre d'images par requête. Chaque lot utilise les pages précédentes déjà terminées à son démarrage ; définissez 1 pour conserver le contexte séquentiel complet.",
+  "label_save_lossless": "Enregistrement d'image sans perte",
+  "label_compression_effort": "Effort de compression",
+  "desc_cli_save_lossless": "Activer la compression sans perte pour WebP, AVIF et HEIC/HEIF. En mode sans perte, l'effort de compression contrôle la vitesse d'encodage et la taille du fichier ; la qualité d'enregistrement est ignorée.",
+  "desc_cli_compression_effort": "Effort de compression pour PNG, WebP sans perte, AVIF sans perte et HEIC/HEIF sans perte (0-100, par défaut 100). Des valeurs plus élevées privilégient la compression au détriment de la vitesse ; des valeurs plus faibles encodent plus rapidement."
 }
