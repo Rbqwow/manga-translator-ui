@@ -398,6 +398,7 @@
   "label_blur_radius": "ぼかし半径",
   "label_renderer": "レンダラー",
   "label_font_family": "フォント",
+  "label_auto_font_matching": "フォント自動マッチング",
   "label_disable_system_fonts": "システムフォントを使用しない",
   "label_alignment": "配置",
   "label_disable_font_border": "フォント境界線を無効化",
@@ -1198,6 +1199,7 @@
   "desc_inpainter_per_block_inpainting": "最適化済みマスクをコマ内の近接連結成分ごとに自動統合し、局所クロップ単位で修復します。クロップ内の隣接する未修復テキストをマスクし、対象マスク領域のみ書き戻すため背景の再サンプリングやコマ越えの干渉を防ぎます。LaMa/AOTなどのCNN系モデルは有効な局所解像度に制限され、CUDA/MPS/CPUでは自然な矩形クロップ（ROCmでは固定キャンバスバケット）を使用します。無効時はページ全体を一度にモデルへ入力します。",
   "desc_render_renderer": "レンダリングエンジン。defaultは標準レンダラー；openai_renderer / gemini_renderer を使う場合は、API Keys (.env) に対応する API Key の設定が必要です。Google Cloud / Vertex 関連の API Key も Gemini 側にそのまま入力できます。Base URL は既定の公式アドレスのままで変更不要です。",
   "desc_render_font_family": "写植と編集可能な PSD テキストレイヤーで使用するフォントです（既定は同梱の Noto Sans CJK SC::Medium）。既定ではプロジェクトの fonts ディレクトリ内のフォントのみ表示され、「システムフォントを使用しない」をオフにすると OS フォントも表示されます。.ttf / .otf / .ttc を追加後に開き直すと更新されます。",
+  "desc_render_auto_font_matching": "ローカルの YuzuMarker モデルで元画像の各領域の書体スタイル（ゴシック・明朝・仿宋・丸文字・POP・デザイン・手書き・行草・筆文字）と太さを推定します。fonts/ 内のカスタムフォントや fonts/auto_font_map.json の指定を優先し、残りをオンデマンドの SIL OFL フォントパックへ自動割り当てします。",
   "desc_render_disable_system_fonts": "既定で有効：フォント一覧にはプロジェクトの fonts ディレクトリ内のフォントのみ表示し、OS のシステムフォントを読み込みません。オフにするとシステムフォントも選べます。",
   "desc_render_alignment": "テキスト配置。autoは自動検出；left/center/rightで特定の配置を指定。",
   "desc_render_disable_font_border": "フォントストローク効果を無効化（テキスト枠線を除去）。",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "超解像モデル",
   "Model Reason Colorizer": "カラー化モデル",
   "Model Reason Semantic Line Break": "中国語意味改行",
+  "Model Reason Auto Font Matching": "フォント自動マッチング",
   "Model Desc Koharu Layout HighRes": "高解像度版面セグメンテーション検出器（推奨）。テキスト・擬音・吹き出し・コマを直接検出し、YOLO補助やMangaLens不要。",
   "Model Desc Detector Default": "定番の DBNet + ResNet34 テキスト行検出器。高速で互換性が高い。",
   "Model Desc Detector CTD": "漫画特化のテキスト検出器（PyTorch および ONNX 重みを含む）。",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "4x-UltraSharp PyTorch 超解像モデル（4xESRGAN.pth）。",
   "Model Desc Upscaler Waifu2x": "Waifu2x NCNN Vulkan 実行ファイルおよび内蔵モデル。",
   "Model Desc Colorizer MC2": "Manga Colorization v2 ローカル漫画自動カラー化モデル（生成器＋ノイズ除去）。",
-  "Model Desc Render HanLP": "HanLP 中国語分かち書き・構文解析モデル。中国語訳文の自然な意味改行に使用。"
+  "Model Desc Render HanLP": "HanLP 中国語分かち書き・構文解析モデル。中国語訳文の自然な意味改行に使用。",
+  "Model Desc Render AutoFont": "YuzuMarker フォントスタイル分類モデル（ResNet-50）と 9 種の SIL OFL フォントパック（Noto Serif CJK、Zhuque Fangsong、Resource Han Rounded CN、ZCOOL KuaiLe、LXGW Marker Gothic、ZCOOL QingKe HuangYou、LXGW WenKai Lite、Zhi Mang Xing、Ma Shan Zheng）。領域ごとの書体・太さ自動選択に使用。"
 }

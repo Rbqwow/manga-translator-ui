@@ -110,6 +110,7 @@ class RenderSettings(BaseModel):
     lowercase: bool = False
     # 默认落在随仓库分发的 fonts/NotoSansCJK-VF.otf.ttc（SIL OFL 1.1），全平台零回退。
     font_family: str = "Noto Sans CJK SC::Medium"
+    auto_font_matching: bool = True
     disable_system_fonts: bool = True
     no_hyphenation: bool = False
     bubble_layout_english: bool = False

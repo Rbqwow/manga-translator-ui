@@ -402,6 +402,7 @@
   "label_blur_radius": "Rayon de flou",
   "label_renderer": "Moteur de rendu",
   "label_font_family": "Police",
+  "label_auto_font_matching": "Sélection auto de police",
   "label_disable_system_fonts": "Désactiver les polices système",
   "label_alignment": "Alignement",
   "label_disable_font_border": "Désactiver la bordure de police",
@@ -1198,6 +1199,7 @@
   "desc_inpainter_per_block_inpainting": "Regroupe et fusionne les composantes proches du masque affiné dans chaque case puis les répare par recadrages locaux, en masquant le texte voisin non réparé et en ne réécrivant que les pixels du masque cible sans rééchantillonner l'arrière-plan intact. Les modèles CNN locaux (LaMa/AOT) sont limités à leur résolution efficace, avec recadrages rectangulaires naturels sur CUDA/MPS/CPU (blocs de canevas fixes sur ROCm). Désactivé, toute la page est traitée d'un coup.",
   "desc_render_renderer": "Moteur de rendu. Rendu par défaut ; openai_renderer et gemini_renderer nécessitent la clé API correspondante dans Clés API (.env), sinon l'interface bloquera le démarrage de la traduction.",
   "desc_render_font_family": "Police utilisée pour la composition et les calques de texte PSD éditables (par défaut Noto Sans CJK SC::Medium intégrée). Par défaut, seules les polices du dossier fonts du projet sont listées ; désactivez « Désactiver les polices système » pour inclure celles du système. Ajoutez un fichier .ttf, .otf ou .ttc puis rouvrez la liste.",
+  "desc_render_auto_font_matching": "Utilise le modèle local YuzuMarker pour détecter le style (sans-serif, serif, fangsong, arrondi, pop, design, manuscrit, cursif, pinceau) et la graisse de chaque zone. Privilégie les polices personnalisées dans fonts/ (ou fonts/auto_font_map.json), puis associe le pack SIL OFL à la demande.",
   "desc_render_disable_system_fonts": "Activé par défaut : la liste n'affiche que les polices du dossier fonts du projet et ignore les polices installées sur le système. Désactivez cette option pour inclure les polices système.",
   "desc_render_alignment": "Alignement du texte. auto détecte automatiquement ; left/center/right pour un alignement spécifique.",
   "desc_render_disable_font_border": "Désactiver l'effet de contour de police (supprimer les bordures du texte).",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "Modèle de mise à l'échelle",
   "Model Reason Colorizer": "Modèle de colorisation",
   "Model Reason Semantic Line Break": "Césure sémantique chinoise",
+  "Model Reason Auto Font Matching": "Sélection auto de police",
   "Model Desc Koharu Layout HighRes": "Détecteur de segmentation haute résolution (recommandé). Détecte texte, SFX, bulles et cases sans YOLO OBB ni MangaLens.",
   "Model Desc Detector Default": "Détecteur classique DBNet + ResNet34 rapide et largement compatible.",
   "Model Desc Detector CTD": "Détecteur dédié au manga (inclut les poids PyTorch et ONNX).",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "Modèle de mise à l'échelle PyTorch 4x-UltraSharp (4xESRGAN.pth).",
   "Model Desc Upscaler Waifu2x": "Binaire autonome Waifu2x NCNN Vulkan et ses modèles.",
   "Model Desc Colorizer MC2": "Modèle local Manga Colorization v2 (générateur + débruiteur) pour coloriser les mangas.",
-  "Model Desc Render HanLP": "Modèles HanLP de segmentation et d'analyse syntaxique pour la césure sémantique en chinois."
+  "Model Desc Render HanLP": "Modèles HanLP de segmentation et d'analyse syntaxique pour la césure sémantique en chinois.",
+  "Model Desc Render AutoFont": "Modèle de classification typographique YuzuMarker (ResNet-50) accompagné d'un pack SIL OFL de 9 styles (Noto Serif CJK, Zhuque Fangsong, Resource Han Rounded CN, ZCOOL KuaiLe, LXGW Marker Gothic, ZCOOL QingKe HuangYou, LXGW WenKai Lite, Zhi Mang Xing, Ma Shan Zheng) pour l'association automatique des polices et graisses."
 }

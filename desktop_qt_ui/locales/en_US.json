@@ -402,6 +402,7 @@
   "label_blur_radius": "Blur Radius",
   "label_renderer": "Renderer",
   "label_font_family": "Font",
+  "label_auto_font_matching": "Auto Font Matching",
   "label_disable_system_fonts": "Disable System Fonts",
   "label_alignment": "Alignment",
   "label_disable_font_border": "Disable Font Border",
@@ -1207,6 +1208,7 @@
   "desc_inpainter_per_block_inpainting": "Group and merge nearby mask components within each panel and inpaint them in local crops, masking un-inpainted neighbor text and writing back only target mask pixels without resampling untouched background. Local CNN inpainters (LaMa/AOT) are clamped to their effective local size, using natural rectangular crops on CUDA/MPS/CPU (fixed canvas buckets on ROCm). When off, the whole page is fed to the model at once.",
   "desc_render_renderer": "Rendering engine. default renderer; openai_renderer and gemini_renderer require the corresponding API Key in API Keys (.env), otherwise the UI will block translation start. Google Cloud or Vertex-related API keys can also be entered directly in the Gemini fields; keep the default official Base URL unchanged.",
   "desc_render_font_family": "Font used for typesetting and editable PSD text layers (defaults to the bundled Noto Sans CJK SC::Medium). By default only font files in the project fonts directory are listed; disable \"Disable System Fonts\" to also include OS fonts. Add a .ttf, .otf, or .ttc file there and reopen the dropdown to refresh.",
+  "desc_render_auto_font_matching": "Use the local YuzuMarker model to detect each region's font style (sans, serif, fangsong, rounded, pop, design, handwriting, cursive, brush) and weight from the source image. Prefers custom fonts placed in fonts/ (or explicit mappings in fonts/auto_font_map.json), falling back to an on-demand SIL OFL font pack.",
   "desc_render_disable_system_fonts": "On by default: the font list only shows fonts from the project fonts directory and skips OS-installed fonts. Turn off to include system fonts.",
   "desc_render_alignment": "Text alignment. auto detects automatically; left/center/right for specific alignment.",
   "desc_render_disable_font_border": "Disable font stroke effect (remove text borders).",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "Upscaler",
   "Model Reason Colorizer": "Colorizer",
   "Model Reason Semantic Line Break": "Chinese semantic line breaking",
+  "Model Reason Auto Font Matching": "Auto font matching",
   "Model Desc Koharu Layout HighRes": "High-res RF-DETR layout instance segmentation detector (default). Natively outputs text, SFX, bubbles, and panels without YOLO OBB or MangaLens.",
   "Model Desc Detector Default": "Classic DBNet + ResNet34 text-line detector with fast inference and broad compatibility.",
   "Model Desc Detector CTD": "Comic Text Detector tailored for manga pages (includes PyTorch and ONNX weights).",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "4x-UltraSharp PyTorch upscaling checkpoint (4xESRGAN.pth).",
   "Model Desc Upscaler Waifu2x": "Waifu2x NCNN Vulkan standalone binary and model pack.",
   "Model Desc Colorizer MC2": "Local Manga Colorization v2 model (generator + FFDNet denoiser) for automatic manga colorization.",
-  "Model Desc Render HanLP": "HanLP Chinese tokenizer and constituency parser models for natural semantic line breaking."
+  "Model Desc Render HanLP": "HanLP Chinese tokenizer and constituency parser models for natural semantic line breaking.",
+  "Model Desc Render AutoFont": "YuzuMarker font-style classifier (ResNet-50) with a 9-style SIL OFL CJK font pack (Noto Serif CJK, Zhuque Fangsong, Resource Han Rounded CN, ZCOOL KuaiLe, LXGW Marker Gothic, ZCOOL QingKe HuangYou, LXGW WenKai Lite, Zhi Mang Xing, Ma Shan Zheng) for automatic per-region font and weight matching."
 }

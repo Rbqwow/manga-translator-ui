@@ -398,6 +398,7 @@
   "label_blur_radius": "흐림 반경",
   "label_renderer": "렌더러",
   "label_font_family": "글꼴",
+  "label_auto_font_matching": "글꼴 자동 매칭",
   "label_disable_system_fonts": "시스템 글꼴 사용 안 함",
   "label_alignment": "정렬",
   "label_disable_font_border": "글꼴 테두리 비활성화",
@@ -1198,6 +1199,7 @@
   "desc_inpainter_per_block_inpainting": "최적화된 마스크의 같은 컷 내 인접 연결 요소를 자동 병합해 국소 크롭 단위로 복원합니다. 크롭 안의 인접 미복원 텍스트를 가리고 대상 마스크 픽셀만 덮어써 배경 리샘플링과 컷 간 간섭을 방지합니다. LaMa/AOT 같은 CNN 모델은 유효 국소 크기로 제한되며 CUDA/MPS/CPU에서는 자연 직사각형 크롭(ROCm에서는 고정 캔버스 버킷)을 사용합니다. 끄면 페이지 전체를 한 번에 모델에 입력합니다.",
   "desc_render_renderer": "렌더링 엔진. default는 기본 렌더러; openai_renderer / gemini_renderer 를 사용하려면 API Keys (.env)에 해당 API Key를 입력해야 합니다. Google Cloud / Vertex 관련 API Key도 Gemini 항목에 직접 입력하면 됩니다. Base URL은 기본 공식 주소 그대로 두면 되고 수정할 필요가 없습니다.",
   "desc_render_font_family": "식자와 편집 가능한 PSD 텍스트 레이어에 사용할 글꼴입니다(기본값: 내장 Noto Sans CJK SC::Medium). 기본적으로 프로젝트 fonts 디렉터리의 글꼴만 표시되며 '시스템 글꼴 사용 안 함'을 끄면 OS 글꼴도 함께 표시됩니다. .ttf, .otf, .ttc 파일을 추가한 뒤 목록을 다시 열면 갱신됩니다.",
+  "desc_render_auto_font_matching": "로컬 YuzuMarker 모델로 원본 이미지의 영역별 글꼴 스타일(고딕, 명조, 방송, 둥근체, POP, 디자인, 손글씨, 행초, 붓글씨)과 굵기를 감지합니다. fonts/의 사용자 글꼴이나 fonts/auto_font_map.json 지정을 우선 사용하고 나머지는 온디맨드 SIL OFL 글꼴 팩에 자동 매칭합니다.",
   "desc_render_disable_system_fonts": "기본값은 켜짐입니다: 글꼴 목록에 프로젝트 fonts 디렉터리의 글꼴만 표시하고 OS 시스템 글꼴은 불러오지 않습니다. 끄면 시스템 글꼴도 선택할 수 있습니다.",
   "desc_render_alignment": "텍스트 정렬. auto는 자동 감지; left/center/right로 특정 정렬을 지정.",
   "desc_render_disable_font_border": "폰트 스트로크 효과를 비활성화합니다 (텍스트 테두리 제거).",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "업스케일러",
   "Model Reason Colorizer": "채색 모델",
   "Model Reason Semantic Line Break": "중국어 의미 줄바꿈",
+  "Model Reason Auto Font Matching": "글꼴 자동 매칭",
   "Model Desc Koharu Layout HighRes": "고해상도 레이아웃 인스턴스 분할 검출기(기본 권장). 텍스트·효과음·말풍선·컷을 직접 검출해 YOLO/MangaLens가 필요 없습니다.",
   "Model Desc Detector Default": "빠르고 호환성이 좋은 클래식 DBNet + ResNet34 텍스트 행 검출기입니다.",
   "Model Desc Detector CTD": "만화 전용 텍스트 검출기입니다(PyTorch 및 ONNX 가중치 포함).",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "4x-UltraSharp PyTorch 업스케일 가중치(4xESRGAN.pth)입니다.",
   "Model Desc Upscaler Waifu2x": "Waifu2x NCNN Vulkan 실행 파일 및 내장 모델 팩입니다.",
   "Model Desc Colorizer MC2": "로컬 흑백 만화 자동 채색용 Manga Colorization v2 모델입니다(생성기 + 디노이저).",
-  "Model Desc Render HanLP": "중국어 번역문의 자연스러운 의미 단위 줄바꿈을 위한 HanLP 토크나이저·구문 분석 모델입니다."
+  "Model Desc Render HanLP": "중국어 번역문의 자연스러운 의미 단위 줄바꿈을 위한 HanLP 토크나이저·구문 분석 모델입니다.",
+  "Model Desc Render AutoFont": "영역별 글꼴 스타일과 굵기를 자동 매칭하기 위한 YuzuMarker 분류 모델(ResNet-50) 및 9종 SIL OFL 오픈소스 글꼴 팩(Noto Serif CJK, Zhuque Fangsong, Resource Han Rounded CN, ZCOOL KuaiLe, LXGW Marker Gothic, ZCOOL QingKe HuangYou, LXGW WenKai Lite, Zhi Mang Xing, Ma Shan Zheng)입니다."
 }

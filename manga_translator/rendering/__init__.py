@@ -25,6 +25,7 @@ from ..utils import (
     rotate_polygons,
 )
 from . import text_render
+from .auto_font import apply_auto_font_matching_if_enabled
 from .auto_linebreak import (
     _is_chinese_lang,
     _solve_unified_no_br_layout,
@@ -3138,6 +3139,14 @@ async def dispatch(
 
     text_render.set_font(getattr(config.render, 'font_family', None) or text_render.DEFAULT_FONT_FAMILY)
     text_regions = list(filter(lambda region: _region_render_value(region), text_regions))
+
+    await apply_auto_font_matching_if_enabled(
+        original_img,
+        text_regions,
+        config,
+        canvas_shape=img.shape[:2] if isinstance(img, np.ndarray) and img.ndim >= 2 else None,
+        skip_font_scaling=skip_font_scaling,
+    )
 
     dst_points_list, anchor_modes, debug_img = _layout_regions_to_font_size(
         img,

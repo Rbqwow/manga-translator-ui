@@ -303,18 +303,28 @@ def register_font_file(path: str) -> list:
     return families
 
 
+def _project_font_dirs() -> list[str]:
+    dirs = [os.path.join(BASE_PATH, 'fonts')]
+    auto_font_dir = os.path.join(BASE_PATH, 'models', 'rendering', 'auto_font')
+    if os.path.isdir(auto_font_dir):
+        dirs.append(auto_font_dir)
+    return dirs
+
+
 def _register_project_fonts() -> None:
-    """Register custom project fonts in Qt; rendering still addresses them by family."""
-    font_dir = os.path.join(BASE_PATH, 'fonts')
+    """Register custom project fonts and downloaded auto-font packs in Qt."""
     current_paths = set()
-    for root, directories, filenames in os.walk(font_dir):
-        directories.sort()
-        for filename in sorted(filenames):
-            if not filename.lower().endswith(('.ttf', '.otf', '.ttc', '.pfb')):
-                continue
-            path = _font_registration_key(os.path.join(root, filename))
-            current_paths.add(path)
-            register_font_file(path)
+    for font_dir in _project_font_dirs():
+        if not os.path.isdir(font_dir):
+            continue
+        for root, directories, filenames in os.walk(font_dir):
+            directories.sort()
+            for filename in sorted(filenames):
+                if not filename.lower().endswith(('.ttf', '.otf', '.ttc', '.pfb')):
+                    continue
+                path = _font_registration_key(os.path.join(root, filename))
+                current_paths.add(path)
+                register_font_file(path)
     for path in _project_font_paths - current_paths:
         unregister_font_file(path)
     _project_font_paths.clear()

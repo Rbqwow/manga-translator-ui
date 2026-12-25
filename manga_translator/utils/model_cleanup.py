@@ -107,6 +107,15 @@ async def cleanup_model_caches(unload_models: bool = False) -> int:
         except Exception:
             logger.warning('Failed to unload HanLP linebreak models', exc_info=True)
 
+    # YuzuMarker automatic font-matching model is cached at module level.
+    auto_font_module = sys.modules.get('manga_translator.rendering.auto_font')
+    if auto_font_module is not None and hasattr(auto_font_module, 'unload_auto_font_matcher'):
+        try:
+            if auto_font_module.unload_auto_font_matcher():
+                cleanup_count += 1
+        except Exception:
+            logger.warning('Failed to unload auto font matcher model', exc_info=True)
+
     gc.collect()
     return cleanup_count
 

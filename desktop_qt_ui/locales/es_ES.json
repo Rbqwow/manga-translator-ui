@@ -398,6 +398,7 @@
   "label_blur_radius": "Radio de desenfoque",
   "label_renderer": "Renderizador",
   "label_font_family": "Fuente",
+  "label_auto_font_matching": "Ajuste automático de fuente",
   "label_disable_system_fonts": "Desactivar fuentes del sistema",
   "label_alignment": "Alineación",
   "label_disable_font_border": "Desactivar borde de fuente",
@@ -1198,6 +1199,7 @@
   "desc_inpainter_per_block_inpainting": "Agrupa y combina componentes cercanos de la máscara refinada dentro de cada viñeta y los restaura en recortes locales, ocultando el texto vecino aún sin restaurar y sobrescribiendo solo los píxeles de la máscara objetivo sin remuestrear el fondo intacto. Los modelos CNN locales (LaMa/AOT) se limitan a su resolución efectiva, usando recortes rectangulares naturales en CUDA/MPS/CPU (y bloques fijos en ROCm). Si está desactivado, se envía la página completa de una vez.",
   "desc_render_renderer": "Motor de renderizado. default es el renderizador estándar; openai_renderer y gemini_renderer requieren la API Key correspondiente en API Keys (.env). Las API Keys de Google Cloud o relacionadas con Vertex también pueden ponerse directamente en Gemini; deja Base URL en la dirección oficial predeterminada, sin cambios.",
   "desc_render_font_family": "Fuente usada para la composición y las capas de texto editables de PSD (por defecto Noto Sans CJK SC::Medium incluida). Por defecto solo muestra las fuentes del directorio fonts del proyecto; desactiva \"Desactivar fuentes del sistema\" para incluir las fuentes del SO. Añade un archivo .ttf, .otf o .ttc allí y vuelve a abrir la lista.",
+  "desc_render_auto_font_matching": "Usa el modelo local YuzuMarker para detectar el estilo (sans, serif, fangsong, redondeada, pop, diseño, manuscrita, cursiva, pincel) y grosor de cada región. Prioriza fuentes personalizadas en fonts/ (o fonts/auto_font_map.json) y completa con el paquete SIL OFL bajo demanda.",
   "desc_render_disable_system_fonts": "Activado por defecto: la lista solo muestra fuentes del directorio fonts del proyecto y omite las instaladas en el sistema operativo. Desactívalo para incluir fuentes del sistema.",
   "desc_render_alignment": "Alineación de texto. auto detecta automáticamente; left/center/right para alineación específica.",
   "desc_render_disable_font_border": "Deshabilitar efecto de trazo de fuente (eliminar bordes de texto).",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "Modelo de reescalado",
   "Model Reason Colorizer": "Modelo de coloreado",
   "Model Reason Semantic Line Break": "Salto de línea semántico chino",
+  "Model Reason Auto Font Matching": "Ajuste automático de fuente",
   "Model Desc Koharu Layout HighRes": "Detector de segmentación de diseño de alta resolución (recomendado). Detecta texto, SFX, globos y viñetas sin YOLO OBB ni MangaLens.",
   "Model Desc Detector Default": "Detector clásico DBNet + ResNet34 rápido y de amplia compatibilidad.",
   "Model Desc Detector CTD": "Detector especializado en manga (incluye pesos PyTorch y ONNX).",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "Modelo de reescalado PyTorch 4x-UltraSharp (4xESRGAN.pth).",
   "Model Desc Upscaler Waifu2x": "Ejecutable Waifu2x NCNN Vulkan con paquete de modelos.",
   "Model Desc Colorizer MC2": "Modelo local Manga Colorization v2 (generador + denoiser) para colorear manga.",
-  "Model Desc Render HanLP": "Modelos HanLP de tokenización y análisis sintáctico para saltos de línea semánticos en chino."
+  "Model Desc Render HanLP": "Modelos HanLP de tokenización y análisis sintáctico para saltos de línea semánticos en chino.",
+  "Model Desc Render AutoFont": "Modelo clasificador tipográfico YuzuMarker (ResNet-50) junto con un paquete SIL OFL de 9 estilos (Noto Serif CJK, Zhuque Fangsong, Resource Han Rounded CN, ZCOOL KuaiLe, LXGW Marker Gothic, ZCOOL QingKe HuangYou, LXGW WenKai Lite, Zhi Mang Xing, Ma Shan Zheng) para emparejar estilos y grosores automáticamente."
 }

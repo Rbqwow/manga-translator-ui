@@ -399,6 +399,7 @@
   "label_blur_radius": "模糊半徑",
   "label_renderer": "渲染器",
   "label_font_family": "字型",
+  "label_auto_font_matching": "自動配對字型",
   "label_disable_system_fonts": "禁止使用系統字型庫",
   "label_alignment": "對齊方式",
   "label_disable_font_border": "禁用字型边框",
@@ -1200,6 +1201,7 @@
   "desc_inpainter_per_block_inpainting": "將最佳化遮罩按分鏡內鄰近連通區塊自動合併後逐塊裁窗修復，僅回寫目標遮罩像素並自動遮擋裁窗內相鄰未修復文字，避免跨分鏡串擾與整頁重取樣；LaMa/AOT 局部模型會自動限制到有效感受野尺寸，CUDA/MPS/CPU 直接使用自然矩形裁窗（ROCm 使用固定畫布桶）。關閉則整頁一次餵給模型。",
   "desc_render_renderer": "渲染引擎。default 預設渲染器；openai_renderer / gemini_renderer 需要先在 API密鑰(.env) 中填寫對應 API Key，否則 UI 不會開始翻譯。Google Cloud / Vertex 相關 API Key 也直接填寫 Gemini 對應設定；Base URL 保持預設官方位址即可，無需修改。",
   "desc_render_font_family": "選擇嵌字與可編輯 PSD 文字圖層使用的字型（預設使用內建 Noto Sans CJK SC::Medium）。預設僅列出專案 fonts 目錄中的字型檔案，關閉「禁止使用系統字型庫」後也會顯示系統字型；將 .ttf、.otf 或 .ttc 檔案放入 fonts 目錄後，重新開啟下拉清單即可重新整理。",
+  "desc_render_auto_font_matching": "使用本機 YuzuMarker 模型辨識原圖每個區域的字型風格（黑體、宋體、仿宋、圓體、POP、設計標題、手寫、行草、毛筆）與字重，優先配對放入 fonts 目錄的自訂字型（支援可選 fonts/auto_font_map.json 指定映射），其餘自動配對按需下載的免費開源 SIL OFL 字型包。",
   "desc_render_disable_system_fonts": "預設開啟：字型清單只顯示專案 fonts 目錄中的字型，不再掃描或使用作業系統安裝的系統字型。關閉後可選擇系統字型。",
   "desc_render_alignment": "文字對齊方式。auto 自動偵測；left 靠左對齊；center 置中；right 靠右對齊。",
   "desc_render_disable_font_border": "停用字型描邊效果（去除文字邊框）。",
@@ -1742,6 +1744,7 @@
   "Model Reason Upscaler": "影像超分模型",
   "Model Reason Colorizer": "漫畫上色模型",
   "Model Reason Semantic Line Break": "中文語義斷句",
+  "Model Reason Auto Font Matching": "自動配對字型",
   "Model Desc Koharu Layout HighRes": "高解析度版面實例分割偵測器（預設推薦），原生輸出文字/擬聲詞/氣泡/分鏡，無需 YOLO 輔助或 MangaLens。",
   "Model Desc Detector Default": "經典 DBNet + ResNet34 文字行偵測器，速度快、相容性佳。",
   "Model Desc Detector CTD": "漫畫專用偵測器（Comic Text Detector），含 PyTorch 與 ONNX 雙權重。",
@@ -1772,5 +1775,6 @@
   "Model Desc Upscaler 4xUltraSharp": "4x-UltraSharp PyTorch 超分權重（4xESRGAN.pth）。",
   "Model Desc Upscaler Waifu2x": "Waifu2x NCNN Vulkan 可執行檔與內建權重。",
   "Model Desc Colorizer MC2": "Manga Colorization v2 本地黑白漫畫自動上色模型（生成器 + 降噪網路）。",
-  "Model Desc Render HanLP": "HanLP 中文粗分詞與成分句法模型，用於在排版時依中文語義短語自然斷句。"
+  "Model Desc Render HanLP": "HanLP 中文粗分詞與成分句法模型，用於在排版時依中文語義短語自然斷句。",
+  "Model Desc Render AutoFont": "YuzuMarker 字型風格偵測模型（ResNet-50）與 9 類開源 SIL OFL 中文字型包（Noto Serif CJK、朱雀仿宋、資源圓體 CN、站酷快樂體、霞鶩漫黑、站酷慶科黃油體、霞鶩文楷 Lite、志莽行書、馬善政毛筆楷書），用於依原圖字形自動配對風格字型與字重。"
 }

@@ -132,6 +132,7 @@
       "items": [
         "render.renderer",
         "render.font_family",
+        "render.auto_font_matching",
         "render.disable_system_fonts",
         "render.ai_renderer_prompt_path",
         "render.ai_renderer_concurrency",

@@ -141,11 +141,20 @@ def fonts_directory() -> str:
     return resource_path("fonts")
 
 
+def auto_font_directory() -> str:
+    """按需下载的自动字体匹配 OFL 字体包目录。"""
+    return resource_path(os.path.join("models", "rendering", "auto_font"))
+
+
 def list_font_files() -> list[tuple[str, str]]:
     """Refresh file registrations, including deletion and in-place replacement."""
     global _FONT_DIRECTORY_SIGNATURE, _FONT_FILE_LIST_CACHE
     global _FONT_REGISTRY_REVISION, _FONT_DATABASE_APP
     fonts_dir = fonts_directory()
+    auto_font_dir = auto_font_directory()
+    scan_dirs = [fonts_dir]
+    if os.path.isdir(auto_font_dir):
+        scan_dirs.append(auto_font_dir)
     signatures = {}
     font_files = []
 
@@ -154,18 +163,20 @@ def list_font_files() -> list[tuple[str, str]]:
             raise error
 
     try:
-        for directory, _subdirectories, filenames in os.walk(fonts_dir, onerror=scan_error):
-            for filename in filenames:
-                if not filename.lower().endswith(FONT_FILE_EXTENSIONS):
-                    continue
-                path = os.path.normcase(os.path.abspath(os.path.join(directory, filename)))
-                try:
-                    stat = os.stat(path)
-                except FileNotFoundError:
-                    continue  # A file may disappear while the directory is scanned.
-                signatures[path] = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-                relative_path = os.path.relpath(os.path.join(directory, filename), fonts_dir)
-                font_files.append((os.path.splitext(filename)[0], relative_path))
+        for scan_dir in scan_dirs:
+            for directory, _subdirectories, filenames in os.walk(scan_dir, onerror=scan_error):
+                for filename in filenames:
+                    if not filename.lower().endswith(FONT_FILE_EXTENSIONS):
+                        continue
+                    full_path = os.path.join(directory, filename)
+                    path = os.path.normcase(os.path.abspath(full_path))
+                    try:
+                        stat = os.stat(path)
+                    except FileNotFoundError:
+                        continue  # A file may disappear while the directory is scanned.
+                    signatures[path] = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+                    relative_path = os.path.relpath(full_path, fonts_dir)
+                    font_files.append((os.path.splitext(filename)[0], relative_path))
     except FileNotFoundError:
         pass
     except OSError as exc:
@@ -188,8 +199,7 @@ def list_font_files() -> list[tuple[str, str]]:
             if unregister_font_file(path):
                 _REGISTERED_FONT_FAMILIES.pop(path, None)
                 _FONT_FILE_SIGNATURES.pop(path, None)
-        for _stem, filename in _FONT_FILE_LIST_CACHE:
-            path = os.path.normcase(os.path.abspath(os.path.join(fonts_dir, filename)))
+        for path in sorted(signatures.keys()):
             if (
                 _FONT_FILE_SIGNATURES.get(path) == signatures[path]
                 and _REGISTERED_FONT_FAMILIES.get(path)

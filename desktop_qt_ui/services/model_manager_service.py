@@ -685,6 +685,32 @@ def build_base_model_specs() -> List[ModelSpec]:
             cleanup_dirs=("rendering/hanlp",),
             path_summary="models/rendering/hanlp/",
         ),
+        ModelSpec(
+            model_id="render:auto_font",
+            category="rendering",
+            config_key="auto_font_matching",
+            display_name="YuzuMarker Auto Font Matching (+ OFL Fonts)",
+            description_key="Model Desc Render AutoFont",
+            exclusive_files=(
+                "rendering/auto_font/model.safetensors",
+                "rendering/auto_font/kernels.json",
+                "rendering/auto_font/fonts.json",
+                "rendering/auto_font/NotoSerifCJK-VF.otf.ttc",
+                "rendering/auto_font/ZhuqueFangsong-Regular.ttf",
+                "rendering/auto_font/ResourceHanRoundedCN-Regular.ttf",
+                "rendering/auto_font/ResourceHanRoundedCN-Medium.ttf",
+                "rendering/auto_font/ResourceHanRoundedCN-Bold.ttf",
+                "rendering/auto_font/ZCOOLKuaiLe-Regular.ttf",
+                "rendering/auto_font/LXGWMarkerGothic-Regular.ttf",
+                "rendering/auto_font/ZCOOLQingKeHuangYou-Regular.ttf",
+                "rendering/auto_font/LXGWWenKaiLite-Regular.ttf",
+                "rendering/auto_font/LXGWWenKaiLite-Medium.ttf",
+                "rendering/auto_font/ZhiMangXing-Regular.ttf",
+                "rendering/auto_font/MaShanZheng-Regular.ttf",
+            ),
+            cleanup_dirs=("rendering/auto_font",),
+            path_summary="models/rendering/auto_font/",
+        ),
     ]
 
 
@@ -824,9 +850,11 @@ def resolve_active_model_usage(config: Any) -> Dict[str, List[Tuple[str, Dict[st
     if colorizer_key == "mc2":
         _add("colorizer:mc2", "Model Reason Colorizer")
 
-    # 6. Rendering (HanLP Chinese semantic line breaking)
+    # 6. Rendering (HanLP Chinese semantic line breaking & auto font matching)
     if bool(_config_get(render_cfg, "semantic_linebreak", False)):
         _add("render:hanlp", "Model Reason Semantic Line Break")
+    if bool(_config_get(render_cfg, "auto_font_matching", True)):
+        _add("render:auto_font", "Model Reason Auto Font Matching")
 
     return reasons
 
@@ -1245,6 +1273,26 @@ class ModelManagerService(QObject):
 
         self._unload_loaded_models_safely()
 
+        # Windows 上已注册进 Qt 的字体文件可能被系统句柄占用；删除前先注销。
+        if "render:auto_font" in plan.model_ids or any(
+            rel.lower().endswith((".ttf", ".otf", ".ttc", ".otc", ".pfb"))
+            for rel in plan.files_to_delete
+        ):
+            try:
+                from manga_translator.rendering.auto_font import unregister_auto_font_pack_fonts
+
+                unregister_auto_font_pack_fonts(os.path.join(self.models_root, "rendering", "auto_font"))
+            except Exception as exc:
+                logger.warning("Failed to unregister auto-font pack fonts before deletion: %s", exc)
+            try:
+                from manga_translator.rendering.text_render._fonts import unregister_font_file
+
+                for rel_f in plan.files_to_delete:
+                    if rel_f.lower().endswith((".ttf", ".otf", ".ttc", ".otc", ".pfb")):
+                        unregister_font_file(self._abs_path(rel_f))
+            except Exception:
+                pass
+
         for rel_d in plan.dirs_to_delete:
             try:
                 abs_d = self._abs_path(rel_d)
@@ -1457,6 +1505,10 @@ class ModelManagerService(QObject):
 
             return _HanlpBundle()
 
+        if model_id == "render:auto_font":
+            from manga_translator.rendering.auto_font import YuzuMarkerFontDetector
+            return YuzuMarkerFontDetector()
+
         raise ValueError(f"Unsupported downloadable model_id: {model_id}")
 
     def _display_name_for_id(self, model_id: str) -> str:
@@ -1574,6 +1626,15 @@ class ModelManagerService(QObject):
                         )
 
                         unload_chinese_linebreak_models()
+                    except Exception:
+                        pass
+                elif model_id == "render:auto_font":
+                    try:
+                        from manga_translator.rendering.auto_font import (
+                            unload_auto_font_matcher,
+                        )
+
+                        unload_auto_font_matcher()
                     except Exception:
                         pass
                 success = True

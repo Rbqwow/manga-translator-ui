@@ -42,6 +42,7 @@ class RenderParameters:
     # 字体参数
     font_size: int = 12
     font_family: str = ""
+    auto_font_matching: bool = True
 
     # 颜色参数
     fg_color: Tuple[int, int, int] = (255, 255, 255)  # 前景色
@@ -394,6 +395,7 @@ class RenderParameterService:
             'font_scale_ratio': params.font_scale_ratio,
             'center_text_in_bubble': params.center_text_in_bubble,
             'semantic_linebreak': params.semantic_linebreak,
+            'auto_font_matching': params.auto_font_matching,
             'remove_linebreak_punctuation': params.remove_linebreak_punctuation,
             # 添加元数据
             '_render_params_version': '1.0',
