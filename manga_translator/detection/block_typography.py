@@ -37,6 +37,60 @@ class BlockTypography:
     sub_textlines: Optional[List[Quadrilateral]]
     tilt_deg: float = 0.0
     rotated_pts: Optional[np.ndarray] = None  # shape (4, 2) int32；正排为 None
+    alignment: Optional[str] = None  # 横排多行检测到的对齐方式: 'left' / 'center' / 'right' / None
+
+
+def _infer_horizontal_alignment(
+    mask_bin: np.ndarray,
+    main_lines: List[Tuple[int, int, float, int]],
+    est_font_size: float,
+) -> Optional[str]:
+    """根据横排多行字形掩码的每行水平墨迹起止位置推断原图对齐方式（left / center / right）。
+
+    当各行长度差异不明显（不足 1 个字宽且不足最长行 12%）时返回 None，交由下游默认策略决定。
+    """
+    if len(main_lines) < 2 or mask_bin is None or mask_bin.ndim != 2:
+        return None
+    lefts: List[float] = []
+    centers: List[float] = []
+    rights: List[float] = []
+    spans: List[float] = []
+    mh = mask_bin.shape[0]
+    for start, breadth, _, _ in main_lines:
+        r0 = max(0, int(start))
+        r1 = min(mh, int(start + breadth))
+        if r1 <= r0:
+            continue
+        nz_x = np.flatnonzero(mask_bin[r0:r1, :].any(axis=0))
+        if nz_x.size == 0:
+            continue
+        x0 = float(nz_x[0])
+        x1 = float(nz_x[-1])
+        lefts.append(x0)
+        rights.append(x1)
+        centers.append(0.5 * (x0 + x1))
+        spans.append(x1 - x0 + 1.0)
+    if len(spans) < 2:
+        return None
+
+    max_span = max(spans)
+    min_span = min(spans)
+    safe_fs = max(8.0, float(est_font_size or 8.0))
+    if (max_span - min_span) < max(0.75 * safe_fs, 0.04 * max_span):
+        return None
+
+    std_left = float(np.std(lefts))
+    std_center = float(np.std(centers))
+    std_right = float(np.std(rights))
+    edge_tol = max(10.0, 0.65 * safe_fs)
+
+    if std_left <= edge_tol and std_left <= 0.55 * std_center and std_left <= 0.55 * std_right:
+        return "left"
+    if std_right <= edge_tol and std_right <= 0.55 * std_center and std_right <= 0.55 * std_left:
+        return "right"
+    if std_center <= edge_tol and std_center <= 0.60 * std_left and std_center <= 0.60 * std_right:
+        return "center"
+    return None
 
 
 def deskew_mask(mask_bin: np.ndarray, tilt_deg: float) -> Tuple[np.ndarray, np.ndarray]:
@@ -776,7 +830,12 @@ def analyze_block_typography(
                     built.append(sq)
                 if len(built) >= 2:
                     sub_quads = built
-            return BlockTypography(est_f, direction, line_count, sub_quads, tilt_deg, rot_pts)
+            est_align = (
+                _infer_horizontal_alignment(dmask_tight, main_lines, est_f)
+                if not vertical and len(main_lines) >= 2
+                else None
+            )
+            return BlockTypography(est_f, direction, line_count, sub_quads, tilt_deg, rot_pts, est_align)
 
     # 正排路径：将投影统计与单行切分严格限定在当前 bbox（含少量边缘容差）范围内，
     # 防止大块纯白底页面上误吸入的远处其他段落污染行数与 sub_quads。
@@ -851,4 +910,9 @@ def analyze_block_typography(
         if len(built) >= 2:
             sub_quads = built
 
-    return BlockTypography(est_f, direction, line_count, sub_quads, 0.0, None)
+    est_align = (
+        _infer_horizontal_alignment(mask_bin, main_lines, est_f)
+        if not vertical and len(main_lines) >= 2
+        else None
+    )
+    return BlockTypography(est_f, direction, line_count, sub_quads, 0.0, None, est_align)

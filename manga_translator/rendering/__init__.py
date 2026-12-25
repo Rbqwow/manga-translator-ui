@@ -2,7 +2,8 @@ import base64
 import math
 import os
 import re
-from typing import List, Optional, Tuple
+import unicodedata
+from typing import Any, List, Optional, Sequence, Tuple
 
 import cv2
 
@@ -18,6 +19,7 @@ from ..config import Config, Renderer
 from ..utils import (
     TextBlock,
     build_region_reference_mask as _build_region_reference_mask,
+    color_difference,
     fg_bg_compare,
     get_logger,
     rotate_polygons,
@@ -415,24 +417,13 @@ def calc_box_from_font(font_size: int, text: str, is_horizontal: bool,
             return None, None
         return 0, 0, 0, (0.0, 0.0)
 
-    # 直接按目标字号测量，不再做基准字号线性缩放
+    # 直接按目标字号测量，不再做基准字号线性缩放。
+    # 横排与竖排的描边/富文本外扩均已由 measure_rich_text_metrics 纳入真实
+    # paint_width/paint_height，不再重复叠加外围描边 padding。
     req_width = math.ceil(base_w)
     req_height = math.ceil(base_h)
     body_x = float(body_x)
     body_y = float(body_y)
-
-    # 横排的描边/富文本效果已经进入真实墨迹计划；竖排仍沿用外围 padding。
-    effect_padding = 0.0 if is_horizontal else _estimate_effect_padding(
-        font_size,
-        config,
-        stroke_width,
-    )
-    if effect_padding > 0.0:
-        pad_total = int(effect_padding * 2.0)
-        req_width += pad_total
-        req_height += pad_total
-        body_x += pad_total / 2.0
-        body_y += pad_total / 2.0
 
     # 如果没有提供中心点，返回尺寸和正文中心（框内坐标）
     if center is None:
@@ -547,6 +538,167 @@ def count_text_length(text: str) -> float:
             length += 1.0
     return length
 
+_DANGLING_LINE_END_CHARS = frozenset('的地得把被将给向从与及')
+_CLAUSE_PUNCT_END_CHARS = frozenset('！!?？。…，,、：:；;~～')
+
+
+def _lexical_char_units_render(text: str) -> float:
+    """估算译文片段中实质表意字符单元数（忽略空白、标点、装饰符号与长音/竖线符号）。"""
+    if not text:
+        return 0.0
+    total = 0.0
+    for ch in text:
+        if ch.isspace() or ch in 'ーｰ…―—～〜・│|':
+            continue
+        cat = unicodedata.category(ch)
+        if cat.startswith(('P', 'S', 'Z', 'C')):
+            continue
+        if unicodedata.east_asian_width(ch) in ('W', 'F'):
+            total += 1.0
+        elif ch.isalnum():
+            total += 0.5
+        else:
+            total += 0.5
+    return total
+
+
+def _join_collapsed_segments(left: str, right: str) -> str:
+    if not left:
+        return right
+    if not right:
+        return left
+    if left[-1].isascii() and left[-1].isalnum() and right[0].isascii() and right[0].isalnum():
+        return f"{left} {right}"
+    return f"{left}{right}"
+
+
+def _cleanup_degenerate_line_breaks(text: str, det_label: Optional[str] = None) -> str:
+    """清理明显退化的 AI 断句：
+    1) 将纯标点/符号独立段（如 ♡ / !! / ︙ / —— / │）合并回相邻正文；
+    2) 将极短词/短拟声词被硬拆成的碎片多行（如 颤[BR]抖、一颤[BR]♡、真[BR]的吗？）收敛回单行。
+    """
+    if not isinstance(text, str) or not text:
+        return text
+    br_re = re.compile(r'\s*(?:\[BR\]|【BR】|<br\s*/?>)\s*', flags=re.IGNORECASE)
+    if not br_re.search(text):
+        return text
+
+    raw_segments = [seg.strip() for seg in br_re.split(text)]
+    raw_segments = [seg for seg in raw_segments if seg]
+    if len(raw_segments) <= 1:
+        return raw_segments[0] if raw_segments else text
+
+    # 1) 合并纯标点/装饰符号独立段（如 黏啾[BR]︙♡ -> 黏啾︙♡、唔[BR]!! -> 唔!!）
+    merged: List[str] = []
+    pending_prefix = ""
+    for seg in raw_segments:
+        if _lexical_char_units_render(seg) <= 0.0:
+            if merged:
+                merged[-1] = _join_collapsed_segments(merged[-1], seg)
+            else:
+                pending_prefix = _join_collapsed_segments(pending_prefix, seg)
+        else:
+            if pending_prefix:
+                seg = _join_collapsed_segments(pending_prefix, seg)
+                pending_prefix = ""
+            merged.append(seg)
+    if pending_prefix:
+        if merged:
+            merged[-1] = _join_collapsed_segments(merged[-1], pending_prefix)
+        else:
+            merged.append(pending_prefix)
+
+    if len(merged) <= 1:
+        return merged[0] if merged else text
+
+    # 2) 总有效字数极短的碎片断行收敛为单行（保留带明确句末/分句标点的独立短感叹如「啊！[BR]住手」）
+    total_lex = sum(_lexical_char_units_render(seg) for seg in merged)
+    has_internal_clause_punct = any(
+        seg and seg[-1] in _CLAUSE_PUNCT_END_CHARS for seg in merged[:-1]
+    )
+    if total_lex <= 2.5 or (total_lex <= 3.0 and not has_internal_clause_punct):
+        collapsed = merged[0]
+        for seg in merged[1:]:
+            collapsed = _join_collapsed_segments(collapsed, seg)
+        return collapsed
+
+    return "[BR]".join(merged)
+
+
+def _should_protect_short_first_segment(segments: List[str]) -> bool:
+    """仅当首段是短引子（<=2 字）且后文为较长分句时保护首处断行，避免误锁短词/短拟声词合行。"""
+    if len(segments) < 2:
+        return False
+    first = segments[0].strip()
+    second = segments[1].strip()
+    if not first or len(first) > 2:
+        return False
+    if _lexical_char_units_render(first) < 1.0:
+        return False
+    if _lexical_char_units_render(second) < 3.5:
+        return False
+    total_lex = sum(_lexical_char_units_render(seg) for seg in segments)
+    first_has_punct = first[-1] in _CLAUSE_PUNCT_END_CHARS
+    return total_lex >= (5.0 if first_has_punct else 6.0)
+
+
+def _calculate_linebreak_quality_multiplier(
+    lines: List[str],
+    line_extents: Sequence[float],
+) -> float:
+    """对多行候选断句计算轻量排版质量系数（<= 1.0）：
+    惩罚纯标点独立行、中文定状补/介词行尾悬空（如 的/地/得）以及未有效缩短瓶颈行的极端短尾巴。
+    """
+    if len(lines) <= 1:
+        return 1.0
+
+    mult = 1.0
+
+    # 纯标点/符号独立行强烈惩罚
+    for line in lines:
+        if _lexical_char_units_render(line) <= 0.0:
+            mult *= 0.50
+
+    # 非末行以中文结构助词/介词收尾（如「气体的[BR]生物」）扣分
+    dangling_count = 0
+    for line in lines[:-1]:
+        stripped = line.strip()
+        if stripped and stripped[-1] in _DANGLING_LINE_END_CHARS:
+            dangling_count += 1
+    if dangling_count > 0:
+        mult *= max(0.70, 0.85 ** dangling_count)
+
+    # 行长均衡性惩罚（使用实际排版像素跨度）
+    valid_extents = [float(x) for x in line_extents if isinstance(x, (int, float)) and x > 0]
+    if len(valid_extents) >= 2:
+        max_ext = max(valid_extents)
+        min_ext = min(valid_extents)
+        mean_ext = float(np.mean(valid_extents))
+        std_ext = float(np.std(valid_extents))
+        min_ratio = min_ext / max_ext if max_ext > 0 else 1.0
+        cv_ext = std_ext / mean_ext if mean_ext > 0 else 0.0
+
+        if len(lines) >= 3:
+            if min_ratio < 0.50:
+                mult *= max(0.78, 1.0 - (0.50 - min_ratio) * 0.65)
+                shortest_idx = int(np.argmin(valid_extents))
+                # 中间夹出短碎行（既非首行引子也非尾行收束）额外扣分
+                if 0 < shortest_idx < len(lines) - 1:
+                    mult *= 0.93
+            if cv_ext > 0.22:
+                mult *= max(0.86, 1.0 - (cv_ext - 0.22) * 0.35)
+        elif min_ratio < 0.30:
+            shortest_idx = int(np.argmin(valid_extents))
+            shortest_line = lines[shortest_idx].strip() if shortest_idx < len(lines) else ""
+            is_standalone_interjection = bool(
+                shortest_line and shortest_line[-1] in _CLAUSE_PUNCT_END_CHARS
+            )
+            if not is_standalone_interjection:
+                mult *= max(0.86, 1.0 - (0.30 - min_ratio) * 0.40)
+
+    return mult
+
+
 def generate_line_break_combinations(text: str):
     """
     Generate line break combinations using a smart pruning strategy.
@@ -574,6 +726,8 @@ def generate_line_break_combinations(text: str):
         return [(text, "no_breaks", None)]
     
     n_breaks = len(breaks)
+    segments = re.split(pattern, text, flags=re.IGNORECASE)
+    protect_first = _should_protect_short_first_segment(segments)
     combinations = []
     
     # Strategy 1: Small n - exhaustive search (original algorithm)
@@ -586,9 +740,7 @@ def generate_line_break_combinations(text: str):
         # Generate all possible combinations
         for r in range(1, n_breaks + 1):
             for combo in itertools.combinations(range(n_breaks), r):
-                segments = re.split(pattern, text, flags=re.IGNORECASE)
-                
-                if 0 in combo and len(segments[0].strip()) <= 2:
+                if 0 in combo and protect_first:
                     combinations.append((None, f"remove_{combo}", "first_segment_too_short"))
                     continue
                 
@@ -610,11 +762,9 @@ def generate_line_break_combinations(text: str):
         # Sample combinations: all singles, all pairs, some triples, and remove_all
         # Singles: remove each break individually
         for i in range(n_breaks):
-            if i == 0:
-                segments = re.split(pattern, text, flags=re.IGNORECASE)
-                if len(segments[0].strip()) <= 2:
-                    combinations.append((None, f"remove_({i},)", "first_segment_too_short"))
-                    continue
+            if i == 0 and protect_first:
+                combinations.append((None, f"remove_({i},)", "first_segment_too_short"))
+                continue
             
             modified_text = text
             start, end = breaks[i]
@@ -623,10 +773,8 @@ def generate_line_break_combinations(text: str):
         
         # Pairs: remove adjacent breaks
         for i in range(n_breaks - 1):
-            if i == 0:
-                segments = re.split(pattern, text, flags=re.IGNORECASE)
-                if len(segments[0].strip()) <= 2:
-                    continue
+            if i == 0 and protect_first:
+                continue
             
             modified_text = text
             for idx in [i+1, i]:
@@ -650,10 +798,8 @@ def generate_line_break_combinations(text: str):
                 sampled = random.sample(sampled, 20)
             
             for combo in sampled:
-                if 0 in combo:
-                    segments = re.split(pattern, text, flags=re.IGNORECASE)
-                    if len(segments[0].strip()) <= 2:
-                        continue
+                if 0 in combo and protect_first:
+                    continue
                 
                 modified_text = text
                 for idx in sorted(combo, reverse=True):
@@ -676,10 +822,8 @@ def generate_line_break_combinations(text: str):
         
         # Singles: sample every 2nd break
         for i in range(0, n_breaks, 2):
-            if i == 0:
-                segments = re.split(pattern, text, flags=re.IGNORECASE)
-                if len(segments[0].strip()) <= 2:
-                    continue
+            if i == 0 and protect_first:
+                continue
             
             modified_text = text
             start, end = breaks[i]
@@ -688,10 +832,8 @@ def generate_line_break_combinations(text: str):
         
         # Pairs: sample every 3rd adjacent pair
         for i in range(0, n_breaks - 1, 3):
-            if i == 0:
-                segments = re.split(pattern, text, flags=re.IGNORECASE)
-                if len(segments[0].strip()) <= 2:
-                    continue
+            if i == 0 and protect_first:
+                continue
             
             modified_text = text
             for idx in [i+1, i]:
@@ -749,6 +891,7 @@ def optimize_line_breaks_for_region(
     
     best_text = original_translation
     best_font_size = 0
+    best_score = -1.0
     best_uniformity = float('inf')
     
     layout_mode = config.render.layout_mode if config and hasattr(config.render, 'layout_mode') else 'default'
@@ -765,7 +908,7 @@ def optimize_line_breaks_for_region(
         
         # 严格智能缩放模式：如果去掉所有断句（无\n），会导致文本框扩大，淘汰此方案
         strict_smart_scaling = getattr(config.render, 'strict_smart_scaling', False) if config and hasattr(config, 'render') else False
-        if layout_mode == 'smart_scaling' and strict_smart_scaling:
+        if layout_mode == 'smart_scaling' and strict_smart_scaling and len(combinations) > 1:
             if '\n' not in text_for_calc:
                 logger.debug(f"[OPTIMIZE_LINE_BREAKS] Skipping {combo_desc}: removing line breaks would expand the text box in strict smart scaling mode")
                 continue
@@ -788,6 +931,7 @@ def optimize_line_breaks_for_region(
                     )
                     required_width = max(widths)
                     required_height = target_font_size * len(lines) + spacing_y * max(0, len(lines) - 1)
+                    line_extents = widths
                 else:
                     continue
             else:  # Vertical
@@ -802,6 +946,7 @@ def optimize_line_breaks_for_region(
                     spacing_x = int(target_font_size * 0.2 * line_spacing_multiplier)
                     required_height = max(heights)
                     required_width = sum(line_widths) + spacing_x * max(0, len(lines) - 1)
+                    line_extents = heights
                 else:
                     continue
             
@@ -815,22 +960,28 @@ def optimize_line_breaks_for_region(
             effective_ratio = fit_ratio if allow_enlarge else min(fit_ratio, 1.0)
             effective_font_size = target_font_size * effective_ratio
             
-            # Calculate uniformity
+            # Calculate uniformity & quality-adjusted score
             uniformity = calculate_uniformity(lines)
+            quality_mult = _calculate_linebreak_quality_multiplier(lines, line_extents)
+            candidate_score = effective_font_size * quality_mult
             
-            logger.debug(f"[OPTIMIZE_LINE_BREAKS] {combo_desc}: font_size={effective_font_size:.1f}, uniformity={uniformity:.3f}")
+            logger.debug(
+                f"[OPTIMIZE_LINE_BREAKS] {combo_desc}: font_size={effective_font_size:.1f}, "
+                f"quality={quality_mult:.3f}, score={candidate_score:.1f}, uniformity={uniformity:.3f}"
+            )
             
-            # Choose the best: prioritize font size, then uniformity
+            # Choose the best: prioritize quality-adjusted font size, then uniformity
             is_better = False
-            if effective_font_size > best_font_size + 0.5:  # Significantly larger font
+            if candidate_score > best_score + 0.5:  # Significantly better score
                 is_better = True
-            elif abs(effective_font_size - best_font_size) <= 0.5:  # Similar font size
+            elif abs(candidate_score - best_score) <= 0.5:  # Similar score
                 if uniformity < best_uniformity:  # Better uniformity
                     is_better = True
             
             if is_better:
                 best_text = text_variant
                 best_font_size = effective_font_size
+                best_score = candidate_score
                 best_uniformity = uniformity
                 logger.debug(f"[OPTIMIZE_LINE_BREAKS] New best: {combo_desc}")
         
@@ -872,6 +1023,32 @@ def _resolve_region_render_horizontal(region: TextBlock) -> bool:
     return region.horizontal
 
 
+def _polygon_mask_coverage_ratio(points: np.ndarray, bubble_mask: np.ndarray) -> float:
+    if points is None or points.size == 0 or bubble_mask is None:
+        return 0.0
+    h, w = bubble_mask.shape[:2]
+    if h <= 0 or w <= 0:
+        return 0.0
+
+    pts = np.asarray(points, dtype=np.int32).copy()
+    if pts.ndim != 2 or pts.shape[0] < 3:
+        return 0.0
+    pts[:, 0] = np.clip(pts[:, 0], 0, max(w - 1, 0))
+    pts[:, 1] = np.clip(pts[:, 1], 0, max(h - 1, 0))
+
+    x, y, box_w, box_h = cv2.boundingRect(pts)
+    if box_w <= 0 or box_h <= 0:
+        return 0.0
+    poly_mask = np.zeros((box_h, box_w), dtype=np.uint8)
+    cv2.fillPoly(poly_mask, [pts - (x, y)], 255)
+    poly_pixels = poly_mask > 0
+    total = int(np.count_nonzero(poly_pixels))
+    if total <= 0:
+        return 0.0
+    inside = int(np.count_nonzero(bubble_mask[y:y + box_h, x:x + box_w][poly_pixels] > 0))
+    return float(inside) / float(total)
+
+
 def _polygon_fully_inside_mask(points: np.ndarray, bubble_mask: np.ndarray) -> bool:
     if points is None or points.size == 0 or bubble_mask is None:
         return False
@@ -879,13 +1056,15 @@ def _polygon_fully_inside_mask(points: np.ndarray, bubble_mask: np.ndarray) -> b
     if h <= 0 or w <= 0:
         return False
 
-    pts = np.asarray(points, dtype=np.int32)
+    pts = np.asarray(points, dtype=np.int32).copy()
     if pts.ndim != 2 or pts.shape[0] < 3:
         return False
     pts[:, 0] = np.clip(pts[:, 0], 0, max(w - 1, 0))
     pts[:, 1] = np.clip(pts[:, 1], 0, max(h - 1, 0))
 
     x, y, box_w, box_h = cv2.boundingRect(pts)
+    if box_w <= 0 or box_h <= 0:
+        return False
     poly_mask = np.zeros((box_h, box_w), dtype=np.uint8)
     cv2.fillPoly(poly_mask, [pts - (x, y)], 255)
     poly_pixels = poly_mask > 0
@@ -894,7 +1073,17 @@ def _polygon_fully_inside_mask(points: np.ndarray, bubble_mask: np.ndarray) -> b
     return bool(np.all(bubble_mask[y:y + box_h, x:x + box_w][poly_pixels] > 0))
 
 
-def _region_lines_fully_inside_mask(region: TextBlock, bubble_mask: np.ndarray) -> bool:
+def _region_lines_fully_inside_mask(
+    region: TextBlock,
+    bubble_mask: np.ndarray,
+    min_coverage: float = 0.92,
+) -> bool:
+    """判定原始检测框是否归属当前气泡掩码。
+
+    允许连体气泡分割线或椭圆弧边裁掉极小比例（默认 <= 8%）的矩形边角，
+    避免 96%~99.96% 均在气泡内的文本因 2 像素蹭边就放弃 balloon_fill 退化为小字。
+    渲染阶段字号二分仍由 _polygon_fully_inside_mask 严格要求 100% 不出界。
+    """
     lines = np.asarray(region.lines)
     if lines.size == 0:
         return False
@@ -907,7 +1096,7 @@ def _region_lines_fully_inside_mask(region: TextBlock, bubble_mask: np.ndarray) 
         return False
 
     for poly in polys:
-        if not _polygon_fully_inside_mask(poly, bubble_mask):
+        if _polygon_mask_coverage_ratio(poly, bubble_mask) < min_coverage:
             return False
     return True
 
@@ -1119,18 +1308,38 @@ def _resolve_balloon_fill_fallback_font_size(
 
 
 
-def _compute_top_aligned_center(region: 'TextBlock', text_height: float) -> tuple:
-    """Shift center toward bubble top so text is top-aligned within the bubble."""
+def _compute_top_aligned_center(
+    region: 'TextBlock',
+    text_height: float,
+    text_width: Optional[float] = None,
+    render_horizontally: bool = False,
+) -> tuple:
+    """Shift center toward bubble top (and left/right edge for aligned horizontal text)."""
     pts = region.min_rect  # (1, 4, 2)
     mid = (pts[:, [1, 2, 3, 0]] + pts) / 2
     top_mid = mid[0, 0]
+    right_mid = mid[0, 1]
     bot_mid = mid[0, 2]
+    left_mid = mid[0, 3]
+    nc = np.array(region.center, dtype=float)
+
     bubble_h = float(np.linalg.norm(bot_mid - top_mid))
-    if bubble_h <= 0 or text_height >= bubble_h:
-        return tuple(region.center)
-    up = (top_mid - bot_mid) / bubble_h
-    shift = (bubble_h - text_height) / 2.0
-    nc = np.array(region.center, dtype=float) + shift * up
+    if bubble_h > 0 and text_height < bubble_h:
+        up = (top_mid - bot_mid) / bubble_h
+        shift = (bubble_h - text_height) / 2.0
+        nc = nc + shift * up
+
+    if render_horizontally and text_width is not None and text_width > 0:
+        align = getattr(region, 'alignment', 'center')
+        bubble_w = float(np.linalg.norm(right_mid - left_mid))
+        if bubble_w > 0 and text_width < bubble_w and align in ('left', 'right'):
+            right_vec = (right_mid - left_mid) / bubble_w
+            shift_x = (bubble_w - text_width) / 2.0
+            if align == 'left':
+                nc = nc - shift_x * right_vec
+            else:
+                nc = nc + shift_x * right_vec
+
     return (float(nc[0]), float(nc[1]))
 
 
@@ -1158,6 +1367,9 @@ def _resolve_region_layout_center(
     anchor_mode: str = 'top',
     render_value=None,
 ) -> tuple:
+    if isinstance(anchor_mode, tuple) and len(anchor_mode) == 2 and anchor_mode[0] == 'point':
+        pt = anchor_mode[1]
+        return (float(pt[0]), float(pt[1]))
     if anchor_mode in ('center', 'center_box'):
         return tuple(region.center)
     if anchor_mode != 'top':
@@ -1165,7 +1377,7 @@ def _resolve_region_layout_center(
 
     if render_value is None:
         render_value = _region_render_value(region)
-    _, req_h, _, (_, body_y) = calc_box_from_font(
+    req_w, req_h, _, (body_x, body_y) = calc_box_from_font(
         int(max(font_size, 1)),
         render_value,
         render_horizontally,
@@ -1178,7 +1390,13 @@ def _resolve_region_layout_center(
     # 上对齐用正文本体高度（正文中心到底边的两倍），把框外注音/着重号排除，
     # 这样正文顶边贴气泡顶边，而不是让注音顶边贴气泡。
     body_height = 2.0 * (req_h - body_y)
-    return _compute_top_aligned_center(region, body_height)
+    body_width = 2.0 * min(body_x, req_w - body_x) if req_w > 0 else 0.0
+    return _compute_top_aligned_center(
+        region,
+        body_height,
+        text_width=body_width,
+        render_horizontally=render_horizontally,
+    )
 
 
 def _calc_region_dst_points_for_font(
@@ -1297,6 +1515,236 @@ def _binary_search_font_for_bubble_mask(
     return best_font, best_dst_points
 
 
+def _search_balloon_fill_font_with_anchor_rescue(
+    region: TextBlock,
+    start_font_size: int,
+    min_font_size: int,
+    preferred_font_size: int,
+    render_horizontally: bool,
+    line_spacing_multiplier: float,
+    letter_spacing_multiplier: float,
+    config: Config,
+    bubble_mask: np.ndarray,
+    anchor_mode: Any = 'top',
+) -> Tuple[Optional[int], Optional[np.ndarray], Any]:
+    """在气泡蒙版内二分最大可用字号，并在原始锚点贴壁卡死时自动救援。
+
+    1) 当 ``center_text_in_bubble`` 关闭时默认使用 ``top`` 锚点；若短文本被顶推到
+       尖顶/弧顶角落导致字号萎缩，自动尝试 ``center`` 锚点；
+    2) 若 ``region.center`` 本身紧贴气泡边缘或连体气泡切分缝（如双叶连体气泡），
+       导致 ``top`` 与 ``center`` 均被明显压小（低于 ``preferred_font_size * 0.80``），
+       额外尝试该分叶最大内接矩形中心，仅在带来显著字号提升（>= +20% 且 >= +6px）时采纳。
+    """
+    best_font, best_dst_points = _binary_search_font_for_bubble_mask(
+        region=region,
+        start_font_size=start_font_size,
+        min_font_size=min_font_size,
+        render_horizontally=render_horizontally,
+        line_spacing_multiplier=line_spacing_multiplier,
+        letter_spacing_multiplier=letter_spacing_multiplier,
+        config=config,
+        bubble_mask=bubble_mask,
+        anchor_mode=anchor_mode,
+    )
+    resolved_anchor: Any = anchor_mode
+    if anchor_mode == 'top' and (best_font is None or best_font < preferred_font_size):
+        center_font, center_dst_points = _binary_search_font_for_bubble_mask(
+            region=region,
+            start_font_size=start_font_size,
+            min_font_size=min_font_size,
+            render_horizontally=render_horizontally,
+            line_spacing_multiplier=line_spacing_multiplier,
+            letter_spacing_multiplier=letter_spacing_multiplier,
+            config=config,
+            bubble_mask=bubble_mask,
+            anchor_mode='center',
+        )
+        if center_font is not None and center_dst_points is not None:
+            min_gain = max(3, int(round((best_font or 0) * 0.12)))
+            if best_font is None or center_font >= best_font + min_gain:
+                best_font = center_font
+                best_dst_points = center_dst_points
+                resolved_anchor = 'center'
+
+    if (
+        bubble_mask is not None
+        and np.count_nonzero(bubble_mask) > 0
+        and (best_font is None or best_font < int(round(preferred_font_size * 0.80)))
+    ):
+        ix, iy, iw, ih = find_largest_inscribed_rect(bubble_mask)
+        if iw > 0 and ih > 0:
+            lobe_anchor = ('point', (float(ix) + float(iw) / 2.0, float(iy) + float(ih) / 2.0))
+            lobe_font, lobe_dst_points = _binary_search_font_for_bubble_mask(
+                region=region,
+                start_font_size=start_font_size,
+                min_font_size=min_font_size,
+                render_horizontally=render_horizontally,
+                line_spacing_multiplier=line_spacing_multiplier,
+                letter_spacing_multiplier=letter_spacing_multiplier,
+                config=config,
+                bubble_mask=bubble_mask,
+                anchor_mode=lobe_anchor,
+            )
+            if lobe_font is not None and lobe_dst_points is not None:
+                min_lobe_gain = max(6, int(round((best_font or 0) * 0.20)))
+                if best_font is None or lobe_font >= best_font + min_lobe_gain:
+                    best_font = lobe_font
+                    best_dst_points = lobe_dst_points
+                    resolved_anchor = lobe_anchor
+
+    return best_font, best_dst_points, resolved_anchor
+
+
+def _try_rebalance_choked_balloon_br(
+    *,
+    region: TextBlock,
+    region_idx: int,
+    chosen_font_size: int,
+    target_font_size: int,
+    search_start_font_size: int,
+    min_font_size: int,
+    preferred_font_size: int,
+    render_horizontally: bool,
+    line_spacing_multiplier: float,
+    letter_spacing_multiplier: float,
+    config: Config,
+    bubble_mask: np.ndarray,
+    anchor_mode: Any,
+) -> Optional[Tuple[str, int, np.ndarray, Any]]:
+    """当显式 [BR] 在宽裕气泡内因单行过长把字号严重压小时，仅拆分过长瓶颈段以释放字号。
+
+    通用触发条件（避免误拆带短尾句的正常语义断句）：
+    1) 存在 >= 7 字的长瓶颈行；
+    2) 当前字号低于原始字号 85%（横跨轴占用 < 65%），或气泡横跨轴利用率极低（< 50%）；
+    3) 仅局部拆分过长瓶颈段，保留其余 AI [BR] 语义边界，且要求掩码内字号提升
+       >= 25% 且 >= 6px（同时无 1 字孤儿碎行/劣质断句）才采纳。
+    """
+    if bubble_mask is None or np.count_nonzero(bubble_mask) == 0:
+        return None
+    _, _, iw, ih = find_largest_inscribed_rect(bubble_mask)
+    if iw <= 0 or ih <= 0:
+        return None
+
+    original_text = str(region.translation or '')
+    cur_segments = [
+        seg.strip()
+        for seg in re.split(r'(?:\[BR\]|【BR】|<br\s*/?>|\r\n|\r|\n)', original_text, flags=re.IGNORECASE)
+        if seg.strip()
+    ]
+    if not cur_segments:
+        return None
+    seg_units = [_lexical_char_units_render(seg) for seg in cur_segments]
+    max_seg_units = max(seg_units)
+    if max_seg_units < 7.0:
+        return None
+
+    stroke_w = _resolve_region_stroke_width(region, config)
+    cur_w, cur_h, _, _ = calc_box_from_font(
+        max(chosen_font_size, 1),
+        original_text,
+        render_horizontally,
+        line_spacing_multiplier,
+        config,
+        region.target_lang,
+        center=None,
+        angle=0,
+        letter_spacing=letter_spacing_multiplier,
+        stroke_width=stroke_w,
+    )
+    cross_ratio = (float(cur_w) / float(iw)) if not render_horizontally else (float(cur_h) / float(ih))
+    is_shrunk_below_target = (
+        target_font_size > 0
+        and chosen_font_size < int(round(target_font_size * 0.85))
+        and cross_ratio < 0.65
+    )
+    is_severely_underfilled = cross_ratio < 0.50
+    if not (is_shrunk_below_target or is_severely_underfilled):
+        return None
+
+    # 仅拆分达到瓶颈长度的长段，完整保留其余 AI [BR] 语义边界
+    split_threshold = max(7.0, max_seg_units * 0.85)
+    rebuilt_segments: List[str] = []
+    for seg, units in zip(cur_segments, seg_units):
+        if units >= split_threshold:
+            sub_budget_w = float(iw) if render_horizontally else float(max(iw / max(len(cur_segments) + 1, 2), 1.0) * 2.0)
+            sub_budget_h = float(ih) if not render_horizontally else float(max(ih / max(len(cur_segments) + 1, 2), 1.0) * 2.0)
+            split_seg = _solve_unified_no_br_layout(
+                text=seg,
+                render_horizontally=render_horizontally,
+                target_font_size=max(chosen_font_size, preferred_font_size),
+                bubble_width=sub_budget_w,
+                bubble_height=sub_budget_h,
+                layout_min_font_size=min_font_size,
+                line_spacing_multiplier=line_spacing_multiplier,
+                letter_spacing_multiplier=letter_spacing_multiplier,
+                config=config,
+                target_lang=region.target_lang,
+                max_font_size=max(search_start_font_size, int(max(iw, ih)), 1),
+            )
+            parts = [
+                p.strip()
+                for p in re.split(r'(?:\[BR\]|【BR】|<br\s*/?>|\r\n|\r|\n)', split_seg or seg, flags=re.IGNORECASE)
+                if p.strip()
+            ]
+            rebuilt_segments.extend(parts or [seg])
+        else:
+            rebuilt_segments.append(seg)
+
+    alt_text = '[BR]'.join(rebuilt_segments)
+    if not alt_text or alt_text == original_text:
+        return None
+    if bool(getattr(config.render, 'remove_linebreak_punctuation', False)):
+        alt_text = strip_linebreak_edge_punctuation(alt_text)
+
+    alt_segments = [
+        seg.strip()
+        for seg in re.split(r'(?:\[BR\]|【BR】|<br\s*/?>|\r\n|\r|\n)', alt_text, flags=re.IGNORECASE)
+        if seg.strip()
+    ]
+    if len(alt_segments) <= len(cur_segments):
+        return None
+    # 禁止引入 1 字孤儿碎行
+    if any(_lexical_char_units_render(seg) < 1.5 for seg in alt_segments):
+        return None
+
+    alt_extents = [
+        float(text_render.get_string_width(max(chosen_font_size, 12), seg, letter_spacing=letter_spacing_multiplier))
+        for seg in alt_segments
+    ]
+    if _calculate_linebreak_quality_multiplier(alt_segments, alt_extents) < 0.88:
+        return None
+
+    region.translation = alt_text
+    try:
+        alt_font, alt_dst_points, alt_anchor = _search_balloon_fill_font_with_anchor_rescue(
+            region=region,
+            start_font_size=search_start_font_size,
+            min_font_size=min_font_size,
+            preferred_font_size=max(preferred_font_size, chosen_font_size),
+            render_horizontally=render_horizontally,
+            line_spacing_multiplier=line_spacing_multiplier,
+            letter_spacing_multiplier=letter_spacing_multiplier,
+            config=config,
+            bubble_mask=bubble_mask,
+            anchor_mode=anchor_mode,
+        )
+    finally:
+        region.translation = original_text
+
+    if alt_font is None or alt_dst_points is None:
+        return None
+    required_min = max(int(round(chosen_font_size * 1.25)), chosen_font_size + 6)
+    if alt_font < required_min:
+        return None
+
+    logger.debug(
+        f"balloon_fill region {region_idx}: rebalanced choked [BR] layout "
+        f"({len(cur_segments)}->{len(alt_segments)} lines, font {chosen_font_size}->{alt_font}): "
+        f"{original_text!r} -> {alt_text!r}"
+    )
+    return alt_text, int(alt_font), alt_dst_points, alt_anchor
+
+
 def _finalize_region_font_sizes(
     text_regions: List[TextBlock],
     dst_points_list: list,
@@ -1378,6 +1826,128 @@ def resize_regions_to_font_size(
     if return_debug_img and debug_img is not None:
         return dst_points_list, debug_img
     return dst_points_list
+
+
+def _erode_layout_bubble_mask(mask: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """将用于排版拟合的气泡蒙版向内收缩一定留白，避免分割边缘覆盖气泡黑框导致文字压线。
+
+    收缩半径按气泡最大内切半径（distance transform 峰值）自适应缩放：
+    大圆气泡留足 12~16px 呼吸边距，窄长气泡/连体分叶仅收缩 4px 去黑边，极小气泡保持不变。
+    """
+    if mask is None or not isinstance(mask, np.ndarray) or mask.ndim != 2 or np.count_nonzero(mask) == 0:
+        return mask
+    bx, by, bw, bh = cv2.boundingRect((mask > 0).astype(np.uint8))
+    if bw <= 4 or bh <= 4:
+        return mask
+
+    roi = (mask[by : by + bh, bx : bx + bw] > 0).astype(np.uint8)
+    padded = cv2.copyMakeBorder(roi, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    dist = cv2.distanceTransform(padded, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    r_max = float(dist.max()) if dist.size else 0.0
+    if r_max < 12.0:
+        return mask
+
+    # 按气泡最大内切半径的 10% 等比收缩（2~16px），跨低分网漫与高分扫图尺度一致
+    margin = min(max(2.0, 0.10 * r_max), 16.0)
+    eroded_roi = np.where(dist >= margin, 255, 0).astype(np.uint8)
+    if np.count_nonzero(eroded_roi) == 0:
+        return mask
+
+    out = np.zeros_like(mask, dtype=np.uint8)
+    out[by : by + bh, bx : bx + bw] = eroded_roi
+    return out
+
+
+def _draw_region_lines_in_roi(region: TextBlock, roi_x: int, roi_y: int, roi_w: int, roi_h: int) -> np.ndarray:
+    canvas = np.zeros((roi_h, roi_w), dtype=np.uint8)
+    lines = getattr(region, 'lines', None)
+    if lines is None:
+        return canvas
+    arr = np.asarray(lines, dtype=np.float32)
+    if arr.size == 0:
+        return canvas
+    if arr.ndim == 2 and arr.shape[1] == 8:
+        polys = arr.reshape(-1, 4, 2)
+    elif arr.ndim == 3 and arr.shape[1:] == (4, 2):
+        polys = arr
+    else:
+        return canvas
+    shifted = np.round(polys - np.array([roi_x, roi_y], dtype=np.float32)).astype(np.int32)
+    for poly in shifted:
+        cv2.fillPoly(canvas, [poly], 255)
+    return canvas
+
+
+def _partition_shared_bubble_mask(
+    region_idx: int,
+    region: TextBlock,
+    region_bubble_mask: Optional[np.ndarray],
+    text_regions: Sequence[Optional[TextBlock]],
+) -> Optional[np.ndarray]:
+    """当多个文本区域落在同一个合并气泡蒙版内时，按各区域原始字行做 Voronoi 距离切分，
+    避免先排版的气泡向邻居区域扩张导致文字重叠。
+    """
+    if (
+        region_bubble_mask is None
+        or not isinstance(region_bubble_mask, np.ndarray)
+        or region_bubble_mask.ndim != 2
+        or np.count_nonzero(region_bubble_mask) == 0
+    ):
+        return region_bubble_mask
+
+    bx, by, bw, bh = cv2.boundingRect((region_bubble_mask > 0).astype(np.uint8))
+    if bw <= 4 or bh <= 4:
+        return region_bubble_mask
+
+    mask_roi = region_bubble_mask[by : by + bh, bx : bx + bw] > 0
+    other_seed = np.zeros((bh, bw), dtype=np.uint8)
+    has_sibling = False
+
+    for other_idx, other in enumerate(text_regions):
+        if other_idx == region_idx or other is None:
+            continue
+        oxyxy = getattr(other, 'xyxy', None)
+        if oxyxy is not None and len(oxyxy) == 4:
+            if oxyxy[2] < bx or oxyxy[0] > bx + bw or oxyxy[3] < by or oxyxy[1] > by + bh:
+                continue
+        seed_i = _draw_region_lines_in_roi(other, bx, by, bw, bh)
+        overlap_pixels = int(np.count_nonzero((seed_i > 0) & mask_roi))
+        if overlap_pixels < 16:
+            continue
+        other_lines = np.asarray(getattr(other, 'lines', []), dtype=np.float32)
+        if other_lines.ndim == 2 and other_lines.shape[1] == 8:
+            other_polys = other_lines.reshape(-1, 4, 2)
+        elif other_lines.ndim == 3 and other_lines.shape[1:] == (4, 2):
+            other_polys = other_lines
+        else:
+            other_polys = np.empty((0, 4, 2), dtype=np.float32)
+        full_other_area = sum(float(cv2.contourArea(p)) for p in other_polys)
+        # 仅当邻居文本主体确实位于该气泡内（占邻居自身总面积 >= 15%）时才参与切分，
+        # 避免气泡外紧挨边框的拟声词因蹭边 2~3 像素误抢气泡内部空间。
+        if full_other_area > 0.0 and overlap_pixels >= max(16, int(full_other_area * 0.15)):
+            other_seed = cv2.bitwise_or(other_seed, seed_i)
+            has_sibling = True
+
+    if not has_sibling:
+        return region_bubble_mask
+
+    self_seed = _draw_region_lines_in_roi(region, bx, by, bw, bh)
+    if not np.any(self_seed > 0):
+        return region_bubble_mask
+
+    dist_self = cv2.distanceTransform(np.where(self_seed > 0, 0, 255).astype(np.uint8), cv2.DIST_L2, 5)
+    dist_other = cv2.distanceTransform(np.where(other_seed > 0, 0, 255).astype(np.uint8), cv2.DIST_L2, 5)
+
+    # 归属当前区域的像素：位于气泡内且明显更靠近当前区域（保留 4px 安全分隔缝，
+    # 且不侵入邻居原始文本区域）
+    owned = mask_roi & (other_seed == 0) & ((dist_self + 4.0) < dist_other)
+    self_in_mask = int(np.count_nonzero((self_seed > 0) & mask_roi))
+    if self_in_mask > 0 and int(np.count_nonzero(owned)) < max(16, int(self_in_mask * 0.20)):
+        return region_bubble_mask
+
+    out = np.zeros_like(region_bubble_mask, dtype=np.uint8)
+    out[by : by + bh, bx : bx + bw] = np.where(owned, 255, 0).astype(np.uint8)
+    return out
 
 
 def _layout_regions_to_font_size(
@@ -1632,13 +2202,22 @@ def _layout_regions_to_font_size(
             if mode == 'balloon_fill' and original_img is not None:
                 try:
                     if balloon_fill_mask is not None and np.count_nonzero(balloon_fill_mask) > 0:
-                        region_bubble_mask = _build_region_reference_mask(
+                        raw_region_bubble_mask = _build_region_reference_mask(
                             region, balloon_fill_mask, balloon_fill_label_map, balloon_fill_label_count
                         )
-                    lines_fully_enclosed = (
-                        np.count_nonzero(region_bubble_mask) > 0
-                        and _region_lines_fully_inside_mask(region, region_bubble_mask)
-                    )
+                        lines_fully_enclosed = (
+                            np.count_nonzero(raw_region_bubble_mask) > 0
+                            and _region_lines_fully_inside_mask(region, raw_region_bubble_mask)
+                        )
+                        if lines_fully_enclosed:
+                            # 先对外轮廓做距离变换内缩（去掉气泡黑边），再做同气泡邻居的
+                            # Voronoi 切分，避免切分缝被二次内缩导致分叶过窄。
+                            eroded_outer_mask = _erode_layout_bubble_mask(raw_region_bubble_mask)
+                            region_bubble_mask = _partition_shared_bubble_mask(
+                                region_idx, region, eroded_outer_mask, text_regions
+                            )
+                        else:
+                            region_bubble_mask = raw_region_bubble_mask
                 except Exception as exc:
                     logger.warning(
                         f"balloon_fill bubble mask preparation failed for region {region_idx}: {exc}"
@@ -1722,6 +2301,8 @@ def _layout_regions_to_font_size(
 
                 region.font_size = final_font_size
                 dst_points_list.append(dst_points)
+                if mode == 'balloon_fill' and _balloon_fill_mask_layout_enabled(config):
+                    placed_regions.append((dst_points, region_bubble_mask))
                 continue
 
             # 入口 BR 分支：显式 BR 保留；无 BR 统一在此处自动断句。
@@ -1730,13 +2311,36 @@ def _layout_regions_to_font_size(
             if has_br:
                 if remove_linebreak_punctuation:
                     region.translation = strip_linebreak_edge_punctuation(region.translation)
-                if config.render.optimize_line_breaks and (region_layout_mode != 'strict' or config.render.disable_auto_wrap):
+                region.translation = _cleanup_degenerate_line_breaks(
+                    region.translation,
+                    det_label=getattr(region, 'det_label', None),
+                )
+                if (
+                    _has_explicit_line_breaks(region.translation)
+                    and config.render.optimize_line_breaks
+                    and (region_layout_mode != 'strict' or config.render.disable_auto_wrap)
+                ):
+                    opt_box_width = float(line_box_width)
+                    opt_box_height = float(line_box_height)
+                    if (
+                        region_layout_mode == 'balloon_fill'
+                        and _balloon_fill_mask_layout_enabled(config)
+                        and lines_fully_enclosed
+                        and region_bubble_mask is not None
+                        and np.count_nonzero(region_bubble_mask) > 0
+                    ):
+                        _, _, _inscribed_w, _inscribed_h = find_largest_inscribed_rect(
+                            region_bubble_mask
+                        )
+                        if _inscribed_w > 0 and _inscribed_h > 0:
+                            opt_box_width = max(opt_box_width, float(_inscribed_w))
+                            opt_box_height = max(opt_box_height, float(_inscribed_h))
                     optimized_text, _ = optimize_line_breaks_for_region(
                         region,
                         config,
                         layout_candidate_font_size,
-                        float(line_box_width),
-                        float(line_box_height),
+                        opt_box_width,
+                        opt_box_height,
                         allow_enlarge=(region_layout_mode != 'strict'),
                     )
                     region.translation = optimized_text
@@ -1895,12 +2499,13 @@ def _layout_regions_to_font_size(
                         ):
                             _bubble_x, _bubble_y, bubble_w, bubble_h = find_largest_inscribed_rect(region_bubble_mask)
                             line_budget = float(bubble_w if render_horizontally else bubble_h)
-                        if _balloon_fill_mask_layout_enabled(config) and has_br:
+                        if _balloon_fill_mask_layout_enabled(config):
                             _bubble_x, _bubble_y, search_bubble_width, search_bubble_height = cv2.boundingRect(
                                 region_bubble_mask
                             )
-                            normal_anchor_mode = 'center'
-                            anchor_modes[region_idx] = normal_anchor_mode
+                            if has_br and apply_bubble_centering:
+                                normal_anchor_mode = 'center'
+                                anchor_modes[region_idx] = normal_anchor_mode
 
 
                         if has_br:
@@ -2124,21 +2729,23 @@ def _layout_regions_to_font_size(
                                     },
                                 )
 
-                        best_font_size, best_dst_points = _binary_search_font_for_bubble_mask(
+                        search_start_font_size = (
+                            _resolve_balloon_fill_search_font_size(
+                                preferred_font_size=preferred_font_size,
+                                target_font_size=target_font_size,
+                                line_box_width=line_box_width,
+                                line_box_height=line_box_height,
+                                bubble_width=search_bubble_width,
+                                bubble_height=search_bubble_height,
+                            )
+                            if _balloon_fill_mask_layout_enabled(config)
+                            else preferred_font_size
+                        )
+                        best_font_size, best_dst_points, rescued_anchor = _search_balloon_fill_font_with_anchor_rescue(
                             region=region,
-                            start_font_size=(
-                                _resolve_balloon_fill_search_font_size(
-                                    preferred_font_size=preferred_font_size,
-                                    target_font_size=target_font_size,
-                                    line_box_width=line_box_width,
-                                    line_box_height=line_box_height,
-                                    bubble_width=search_bubble_width,
-                                    bubble_height=search_bubble_height,
-                                )
-                                if _balloon_fill_mask_layout_enabled(config) and has_br
-                                else preferred_font_size
-                            ),
+                            start_font_size=search_start_font_size,
                             min_font_size=min_font_size,
+                            preferred_font_size=preferred_font_size,
                             render_horizontally=render_horizontally,
                             line_spacing_multiplier=line_spacing_multiplier,
                             letter_spacing_multiplier=letter_spacing_multiplier,
@@ -2146,6 +2753,10 @@ def _layout_regions_to_font_size(
                             bubble_mask=region_bubble_mask,
                             anchor_mode=normal_anchor_mode,
                         )
+                        if rescued_anchor != normal_anchor_mode:
+                            normal_anchor_mode = rescued_anchor
+                            anchor_modes[region_idx] = rescued_anchor
+
                         if best_font_size is not None and best_dst_points is not None:
                             chosen_font_size = int(best_font_size)
                             chosen_dst_points = best_dst_points
@@ -2171,6 +2782,35 @@ def _layout_regions_to_font_size(
                                 logger.debug(
                                     f"balloon_fill region {region_idx}: no mask-safe layout found, shrink to font={chosen_font_size}"
                                 )
+
+                        if (
+                            _balloon_fill_mask_layout_enabled(config)
+                            and has_br
+                            and config.render.optimize_line_breaks
+                        ):
+                            rebalanced = _try_rebalance_choked_balloon_br(
+                                region=region,
+                                region_idx=region_idx,
+                                chosen_font_size=chosen_font_size,
+                                target_font_size=target_font_size,
+                                search_start_font_size=search_start_font_size,
+                                min_font_size=min_font_size,
+                                preferred_font_size=preferred_font_size,
+                                render_horizontally=render_horizontally,
+                                line_spacing_multiplier=line_spacing_multiplier,
+                                letter_spacing_multiplier=letter_spacing_multiplier,
+                                config=config,
+                                bubble_mask=region_bubble_mask,
+                                anchor_mode=normal_anchor_mode,
+                            )
+                            if rebalanced is not None:
+                                alt_text, alt_font, alt_dst_points, alt_anchor = rebalanced
+                                region.translation = alt_text
+                                chosen_font_size = alt_font
+                                chosen_dst_points = alt_dst_points
+                                if alt_anchor != normal_anchor_mode:
+                                    normal_anchor_mode = alt_anchor
+                                    anchor_modes[region_idx] = alt_anchor
 
                     if chosen_dst_points is None:
                         chosen_dst_points = region.min_rect
@@ -2288,6 +2928,8 @@ def _layout_regions_to_font_size(
 
                 region.font_size = final_font_size
                 dst_points_list.append(dst_points)
+                if mode == 'balloon_fill' and _balloon_fill_mask_layout_enabled(config):
+                    placed_regions.append((dst_points, region_bubble_mask))
                 continue
 
             # --- Mode: smart_scaling ---
@@ -2430,6 +3072,8 @@ def _layout_regions_to_font_size(
 
                 region.font_size = final_font_size
                 dst_points_list.append(dst_points)
+                if mode == 'balloon_fill' and _balloon_fill_mask_layout_enabled(config):
+                    placed_regions.append((dst_points, region_bubble_mask))
                 continue
 
             # --- Unsupported layout modes ---
@@ -2573,6 +3217,7 @@ async def dispatch(
             config,
             render_alpha=render_alpha,
             paint_part=None,
+            original_img=original_img,
         )
     
     if return_debug_img and debug_img is not None:
@@ -2709,6 +3354,217 @@ def _rotate_native_rgba(premultiplied: np.ndarray, angle: float) -> np.ndarray:
     )
 
 
+def _sample_canvas_median_rgb(
+    img: Optional[np.ndarray],
+    dst_points,
+) -> Optional[Tuple[int, int, int]]:
+    """采样目标渲染多边形下方实际修复底图的中位 RGB。"""
+    if img is None or not isinstance(img, np.ndarray) or img.ndim < 2 or dst_points is None:
+        return None
+    try:
+        pts = np.asarray(dst_points, dtype=np.float32).reshape(-1, 2)
+    except (TypeError, ValueError):
+        return None
+    if pts.shape[0] < 3 or not np.all(np.isfinite(pts)):
+        return None
+
+    img_h, img_w = img.shape[:2]
+    x1 = max(0, int(math.floor(float(pts[:, 0].min()))))
+    y1 = max(0, int(math.floor(float(pts[:, 1].min()))))
+    x2 = min(img_w, int(math.ceil(float(pts[:, 0].max()))))
+    y2 = min(img_h, int(math.ceil(float(pts[:, 1].max()))))
+    if x2 <= x1 or y2 <= y1:
+        return None
+
+    roi = img[y1:y2, x1:x2]
+    rh, rw = roi.shape[:2]
+    stride = max(1, max(rh, rw) // 64)
+    roi_sub = roi[::stride, ::stride]
+    sh, sw = roi_sub.shape[:2]
+    if sh <= 0 or sw <= 0:
+        return None
+
+    local_pts = (pts - np.array([x1, y1], dtype=np.float32)) / float(stride)
+    mask = np.zeros((sh, sw), dtype=np.uint8)
+    cv2.fillPoly(mask, [np.round(local_pts).astype(np.int32).reshape(-1, 1, 2)], 255)
+    pixels = roi_sub[mask > 0]
+    if pixels.size == 0:
+        pixels = roi_sub.reshape(-1, roi_sub.shape[-1]) if roi_sub.ndim == 3 else roi_sub.reshape(-1)
+
+    if pixels.ndim == 1:
+        med = int(round(float(np.median(pixels))))
+        return (med, med, med)
+    if pixels.shape[-1] == 1:
+        med = int(round(float(np.median(pixels[:, 0]))))
+        return (med, med, med)
+    med_rgb = np.median(pixels[:, :3], axis=0)
+    return (
+        min(max(int(round(float(med_rgb[0]))), 0), 255),
+        min(max(int(round(float(med_rgb[1]))), 0), 255),
+        min(max(int(round(float(med_rgb[2]))), 0), 255),
+    )
+
+
+def _calibrate_achromatic_fg_from_raw(
+    original_img: Optional[np.ndarray],
+    canvas_shape: Tuple[int, int],
+    region: TextBlock,
+    fg_t: Tuple[int, int, int],
+    bg_luma: float,
+) -> Tuple[int, int, int]:
+    """结合原图裁片亮度分布校准黑白漫中被粗描边洗成中间灰的 fg 颜色（对已有 JSON 重渲染同样生效）。
+
+    仅在 fg 与 bg 极性相反（如黑字配亮白边被洗成中灰、或白字配深黑边被洗成浅灰）时触发，
+    避免把黑底上故意设计的灰字错误拉黑。
+    """
+    if original_img is None or not isinstance(original_img, np.ndarray) or original_img.ndim < 2:
+        return fg_t
+    fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+    if not (20.0 <= fg_luma <= 235.0):
+        return fg_t
+
+    xyxy = getattr(region, 'xyxy', None)
+    if xyxy is None or len(xyxy) != 4:
+        return fg_t
+    try:
+        x1, y1, x2, y2 = (float(xyxy[0]), float(xyxy[1]), float(xyxy[2]), float(xyxy[3]))
+    except (TypeError, ValueError):
+        return fg_t
+
+    oh, ow = original_img.shape[:2]
+    ch, cw = int(canvas_shape[0]), int(canvas_shape[1])
+    if ch > 0 and cw > 0 and (ch != oh or cw != ow):
+        sx = ow / float(cw)
+        sy = oh / float(ch)
+        x1, x2 = x1 * sx, x2 * sx
+        y1, y2 = y1 * sy, y2 * sy
+
+    ix1 = max(0, int(math.floor(x1)))
+    iy1 = max(0, int(math.floor(y1)))
+    ix2 = min(ow, int(math.ceil(x2)))
+    iy2 = min(oh, int(math.ceil(y2)))
+    if ix2 - ix1 < 4 or iy2 - iy1 < 4:
+        return fg_t
+
+    roi = original_img[iy1:iy2, ix1:ix2]
+    stride = max(1, max(roi.shape[0], roi.shape[1]) // 96)
+    roi_sub = roi[::stride, ::stride]
+    if roi_sub.ndim == 3 and roi_sub.shape[2] >= 3:
+        rgb = roi_sub[:, :, :3].astype(np.float32)
+        chroma = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+        if float(np.percentile(chroma, 95)) >= 18.0:
+            return fg_t
+        luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    elif roi_sub.ndim == 3:
+        luma = roi_sub[:, :, 0].astype(np.float32)
+    else:
+        luma = roi_sub.astype(np.float32)
+
+    p05, p95 = np.percentile(luma, [5, 95])
+    if fg_luma <= 125.0 and bg_luma >= 180.0 and p05 <= 35.0 and (fg_luma - p05) >= 20.0:
+        snapped = 0 if p05 <= 20.0 else int(round(float(p05)))
+        return (snapped, snapped, snapped)
+    if fg_luma >= 160.0 and bg_luma <= 80.0 and p95 >= 220.0 and (p95 - fg_luma) >= 15.0:
+        snapped = 255 if p95 >= 235.0 else int(round(float(p95)))
+        return (snapped, snapped, snapped)
+    return fg_t
+
+
+def _resolve_canvas_aware_colors_and_stroke(
+    img: Optional[np.ndarray],
+    region: TextBlock,
+    dst_points,
+    fg: Tuple[int, int, int],
+    bg: Tuple[int, int, int],
+    base_stroke_width: float,
+    disable_font_border: bool,
+    config: Optional[Config],
+    has_explicit_fg: bool,
+    original_img: Optional[np.ndarray] = None,
+) -> Tuple[Tuple[int, int, int], Tuple[int, int, int], float]:
+    """风格 A（贴近原漫的底图对比度兜底）：
+    1) 结合原图黑白裁片极值亮度，将在粗描边/网点上被测色洗成中间灰的纯黑/纯白字拉回原色；
+    2) 仅当无描边保护、小字/对白严重撞色或黑底黑字误反转时切换高对比前景色；
+    3) 其余同明暗低对比区域（如深灰底黑字、黑底白边黑字、白底大号空心拟声词）保留原字色倾向，
+       强制高对比描边并适度加厚描边（0.115~0.125）以复现原漫清晰轮廓。
+    """
+    effective_stroke = float(base_stroke_width or 0.0)
+    if not getattr(region, 'adjust_bg_color', True):
+        return fg, bg, effective_stroke
+
+    canvas_rgb = _sample_canvas_median_rgb(img, dst_points)
+    if canvas_rgb is None:
+        return fg, bg, effective_stroke
+
+    fg_t = tuple(int(min(max(round(float(c)), 0), 255)) for c in fg[:3])
+    bg_t = tuple(int(min(max(round(float(c)), 0), 255)) for c in bg[:3])
+    canvas_luma = 0.299 * canvas_rgb[0] + 0.587 * canvas_rgb[1] + 0.114 * canvas_rgb[2]
+    fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+    bg_luma = 0.299 * bg_t[0] + 0.587 * bg_t[1] + 0.114 * bg_t[2]
+    fg_is_achromatic = (max(fg_t) - min(fg_t)) < 12
+    de_fg_canvas = float(color_difference(fg_t, canvas_rgb))
+
+    # 1) 灰度洗灰校准（优先参考原图裁片极值亮度，兼容已有 JSON 重渲染）
+    if not has_explicit_fg and fg_is_achromatic and 20.0 <= fg_luma <= 235.0:
+        calibrated = _calibrate_achromatic_fg_from_raw(
+            original_img,
+            img.shape[:2] if isinstance(img, np.ndarray) and img.ndim >= 2 else (0, 0),
+            region,
+            fg_t,
+            bg_luma,
+        )
+        if calibrated != fg_t:
+            fg_t, bg_t = fg_bg_compare(calibrated, bg_t)
+            fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+            bg_luma = 0.299 * bg_t[0] + 0.587 * bg_t[1] + 0.114 * bg_t[2]
+            de_fg_canvas = float(color_difference(fg_t, canvas_rgb))
+        elif de_fg_canvas < 38.0 and 25.0 <= fg_luma <= 230.0:
+            snapped = (0, 0, 0) if fg_luma <= 127.5 else (255, 255, 255)
+            fg_t, bg_t = fg_bg_compare(snapped, bg_t)
+            fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+            bg_luma = 0.299 * bg_t[0] + 0.587 * bg_t[1] + 0.114 * bg_t[2]
+            de_fg_canvas = float(color_difference(fg_t, canvas_rgb))
+
+    border_disabled = bool(disable_font_border) or (effective_stroke <= 0.0)
+
+    # 2) 无描边或严重撞色时的前景色反色兜底
+    if not has_explicit_fg:
+        if border_disabled and de_fg_canvas < 35.0:
+            fg_t = (255, 255, 255) if canvas_luma <= 127.5 else (0, 0, 0)
+            fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+            bg_t = (0, 0, 0) if fg_luma > 127.5 else (255, 255, 255)
+            return fg_t, bg_t, effective_stroke
+
+        if not border_disabled and de_fg_canvas < 15.0:
+            det_label = getattr(region, 'det_label', None)
+            font_size = int(getattr(region, 'font_size', 0) or 0)
+            plain_text = plain_text_of(_region_render_value(region))
+            is_sfx_like = (det_label == 'onomatopoeia') or (
+                det_label is None and font_size >= 48 and _lexical_char_units_render(plain_text) <= 6.0
+            )
+            # 白底大号空心拟声词（白字+粗黑边）与深底明确白边黑字（黑字+白边）都是常见原漫风格，
+            # 保留原极性并加粗高对比描边；其余严重撞色切换为高对比反色。
+            is_hollow_white_sfx = (
+                is_sfx_like and fg_luma >= 220.0 and canvas_luma >= 200.0 and font_size >= 32
+            )
+            is_white_bordered_black = (
+                fg_luma <= 35.0 and bg_luma >= 220.0 and canvas_luma <= 80.0 and font_size >= 28
+            )
+            if not is_hollow_white_sfx and not is_white_bordered_black:
+                fg_t = (255, 255, 255) if canvas_luma <= 127.5 else (0, 0, 0)
+                fg_luma = 0.299 * fg_t[0] + 0.587 * fg_t[1] + 0.114 * fg_t[2]
+                bg_t = (0, 0, 0) if fg_luma > 127.5 else (255, 255, 255)
+                de_fg_canvas = float(color_difference(fg_t, canvas_rgb))
+
+    # 3) 同明暗低对比区域：强制高对比描边并适度加厚描边宽度
+    if not border_disabled and de_fg_canvas < 38.0:
+        bg_t = (255, 255, 255) if fg_luma <= 127.5 else (0, 0, 0)
+        target_stroke = 0.125 if de_fg_canvas < 18.0 else 0.115
+        effective_stroke = max(effective_stroke, target_stroke)
+
+    return fg_t, bg_t, effective_stroke
+
+
 def render(
     img,
     region: TextBlock,
@@ -2719,6 +3575,7 @@ def render(
     config: Config,
     render_alpha: Optional[np.ndarray] = None,
     paint_part: str | None = None,
+    original_img: Optional[np.ndarray] = None,
 ):
     # 区域只保存 family；字体文件在启动/导入阶段注册。
     region_font_family = getattr(region, 'font_family', '') or ''
@@ -2729,6 +3586,11 @@ def render(
 
     # --- START BRUTEFORCE COLOR FIX ---
     fg = (0, 0, 0) # Default to black
+    has_explicit_fg = bool(
+        config is not None
+        and getattr(config, 'render', None) is not None
+        and getattr(config.render, 'font_color_fg', None)
+    )
     try:
         # Priority 1: Check for the original hex string from the UI
         if hasattr(region, 'font_color') and isinstance(region.font_color, str) and region.font_color.startswith('#'):
@@ -2738,6 +3600,7 @@ def render(
                 g = int(hex_c[3:5], 16)
                 b = int(hex_c[5:7], 16)
                 fg = (r, g, b)
+                has_explicit_fg = True
         # Priority 2: Check for a pre-converted tuple
         elif hasattr(region, 'fg_colors') and isinstance(region.fg_colors, (tuple, list)) and len(region.fg_colors) == 3:
             fg = tuple(region.fg_colors)
@@ -2764,8 +3627,21 @@ def render(
     elif not isinstance(fg, (tuple, list)):
         fg = (0, 0, 0) # Default to black if format is unexpected
 
+    effective_stroke_width = region.stroke_width
     if getattr(region, 'adjust_bg_color', True):
         fg, bg = fg_bg_compare(fg, bg)
+        fg, bg, effective_stroke_width = _resolve_canvas_aware_colors_and_stroke(
+            img,
+            region,
+            dst_points,
+            fg,
+            bg,
+            effective_stroke_width,
+            disable_font_border,
+            config,
+            has_explicit_fg,
+            original_img=original_img,
+        )
 
     text_to_render = region.get_translation_for_rendering()
     has_br_in_text = isinstance(text_to_render, str) and bool(re.search(r'(\[BR\]|<br>|【BR】)', text_to_render, flags=re.IGNORECASE))
@@ -2806,7 +3682,7 @@ def render(
             line_spacing,
             config,
             len(region.lines),
-            stroke_width=region.stroke_width,
+            stroke_width=effective_stroke_width,
             letter_spacing=letter_spacing,
             paint_part=paint_part,
         )
@@ -2821,7 +3697,7 @@ def render(
             line_spacing,
             config,
             len(region.lines),
-            stroke_width=region.stroke_width,
+            stroke_width=effective_stroke_width,
             letter_spacing=letter_spacing,
             paint_part=paint_part,
         )

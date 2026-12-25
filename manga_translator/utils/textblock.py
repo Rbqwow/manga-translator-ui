@@ -276,6 +276,12 @@ class TextBlock(object):
             self.estimated_line_count = None
         raw_detected_dir = _normalize_direction_token(kwargs.get('detected_direction'))
         self.detected_direction: Optional[str] = raw_detected_dir if raw_detected_dir in ('h', 'v') else None
+        raw_detected_align = kwargs.get('detected_alignment')
+        self.detected_alignment: Optional[str] = (
+            raw_detected_align.strip().lower()
+            if isinstance(raw_detected_align, str) and raw_detected_align.strip().lower() in ('left', 'center', 'right')
+            else None
+        )
         raw_det_label = kwargs.get('det_label')
         self.det_label: Optional[str] = (
             raw_det_label.strip().lower()
@@ -537,6 +543,9 @@ class TextBlock(object):
         detected_dir = _normalize_direction_token(getattr(self, 'detected_direction', None))
         if detected_dir in ('h', 'v'):
             result['detected_direction'] = detected_dir
+        detected_align = getattr(self, 'detected_alignment', None)
+        if isinstance(detected_align, str) and detected_align.strip().lower() in ('left', 'center', 'right'):
+            result['detected_alignment'] = detected_align.strip().lower()
         det_label = getattr(self, 'det_label', None)
         if isinstance(det_label, str) and det_label.strip():
             result['det_label'] = det_label.strip().lower()
@@ -710,6 +719,42 @@ class TextBlock(object):
     def horizontal(self):
         return self.direction == 'h'
 
+    def _infer_horizontal_alignment_from_lines(self) -> Optional[str]:
+        """当检测器未直接提供 detected_alignment 且合并了 >=2 条横排行框时，按各行 X 起止坐标推断对齐方式。"""
+        if len(self.lines) < 2:
+            return None
+        lefts, centers, rights, spans = [], [], [], []
+        for line in self.lines:
+            pts = np.asarray(line, dtype=np.float64).reshape(-1, 2)
+            if pts.shape[0] < 3:
+                continue
+            x0 = float(np.min(pts[:, 0]))
+            x1 = float(np.max(pts[:, 0]))
+            if x1 <= x0:
+                continue
+            lefts.append(x0)
+            rights.append(x1)
+            centers.append(0.5 * (x0 + x1))
+            spans.append(x1 - x0)
+        if len(spans) < 2:
+            return None
+        max_span = max(spans)
+        min_span = min(spans)
+        safe_fs = max(8.0, float(getattr(self, 'font_size', 24) or 24))
+        if (max_span - min_span) < max(0.75 * safe_fs, 0.04 * max_span):
+            return None
+        std_left = float(np.std(lefts))
+        std_center = float(np.std(centers))
+        std_right = float(np.std(rights))
+        edge_tol = max(10.0, 0.65 * safe_fs)
+        if std_left <= edge_tol and std_left <= 0.55 * std_center and std_left <= 0.55 * std_right:
+            return 'left'
+        if std_right <= edge_tol and std_right <= 0.55 * std_center and std_right <= 0.55 * std_left:
+            return 'right'
+        if std_center <= edge_tol and std_center <= 0.60 * std_left and std_center <= 0.60 * std_right:
+            return 'center'
+        return None
+
     @property
     def alignment(self):
         """Render alignment(/gravity) determined through used language."""
@@ -720,7 +765,15 @@ class TextBlock(object):
             return 'center'
 
         if self.direction == 'h':
-            return 'right' if self.target_lang in ('ARA', 'PER') else 'center'
+            if self.target_lang in ('ARA', 'PER'):
+                return 'right'
+            detected_align = getattr(self, 'detected_alignment', None)
+            if detected_align in ('left', 'center', 'right'):
+                return detected_align
+            inferred = self._infer_horizontal_alignment_from_lines()
+            if inferred in ('left', 'center', 'right'):
+                return inferred
+            return 'center'
         return 'left'
 
     @property

@@ -20,6 +20,29 @@ MODEL_ASSISTED_MIN_FONT_SIZE_RATIO = 0.5
 
 _SMALL_KANA_CHARS = frozenset('ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ')
 _CJK_PUNCT_EXTRA = frozenset('…―—～〜・ー')
+_PROLONGED_SOUND_MARKS = frozenset('ーｰ')
+
+
+def _lexical_char_units(text: str) -> float:
+    """估算文本中实质表意字符单元数（忽略空白、标点、装饰符号与长音符）。"""
+    if not text:
+        return 0.0
+    total = 0.0
+    for ch in text:
+        if ch.isspace() or ch in _PROLONGED_SOUND_MARKS or ch in _CJK_PUNCT_EXTRA:
+            continue
+        cat = unicodedata.category(ch)
+        if cat.startswith(('P', 'S', 'Z', 'C')):
+            continue
+        if ch in _SMALL_KANA_CHARS:
+            total += 0.80
+        elif unicodedata.east_asian_width(ch) in ('W', 'F'):
+            total += 1.0
+        elif ch.isalnum():
+            total += 0.55
+        else:
+            total += 0.50
+    return total
 
 
 def _effective_char_units(text: str) -> float:
@@ -66,8 +89,28 @@ def estimate_block_line_count_from_text_geometry(
     explicit_lines = len([ln for ln in text.splitlines() if ln.strip()])
     base_est = max(base_est, explicit_lines)
 
+    is_sfx = (_get_det_label(txtln) == 'onomatopoeia')
+    lex_units = _lexical_char_units(text)
+
+    # 像素投影容易把倾斜或粗笔划的短词/短拟声词（如 バッ、ガク、びくっ♡、ツ!!）误切为 2~6 行；
+    # 若 OCR 原文并无显式换行且实质字数极短，将估算行数收敛回 1（或合理上限），避免上游强迫 AI 硬插 [BR]。
+    if explicit_lines <= 1 and base_est > 1:
+        if lex_units <= 3.0 or (is_sfx and lex_units <= 4.0):
+            logger.info(
+                f"[Block Line Count] Collapsed short-text estimated_line_count: {base_est} -> 1 "
+                f"(is_sfx={is_sfx}, lex_units={lex_units:.1f}, text={text!r})"
+            )
+            return 1, None
+        max_plausible = max(1, int(math.floor(lex_units / (2.2 if is_sfx else 1.8))))
+        if base_est > max_plausible:
+            logger.info(
+                f"[Block Line Count] Capped estimated_line_count: {base_est} -> {max_plausible} "
+                f"(is_sfx={is_sfx}, lex_units={lex_units:.1f}, text={text!r})"
+            )
+            base_est = max_plausible
+
     # 拟声词（SFX）常为大角度倾斜手写体，轴对齐外接框宽高比失真大，不做几何下限抬升
-    if _get_det_label(txtln) == 'onomatopoeia':
+    if is_sfx:
         return base_est, None
 
     pts = np.asarray(txtln.pts, dtype=np.float64).reshape(-1, 2)
@@ -744,6 +787,9 @@ async def dispatch(
                 detected_dir = getattr(txtln, 'detected_direction', None)
                 if detected_dir in ('h', 'v'):
                     region.detected_direction = detected_dir
+                detected_align = getattr(txtln, 'detected_alignment', None)
+                if detected_align in ('left', 'center', 'right'):
+                    region.detected_alignment = detected_align
                 est_lines = getattr(txtln, 'estimated_line_count', None)
                 proj_est = int(est_lines) if isinstance(est_lines, (int, float)) and int(est_lines) >= 1 else 1
                 refined_lines, refined_fs = estimate_block_line_count_from_text_geometry(txtln, region, proj_est)

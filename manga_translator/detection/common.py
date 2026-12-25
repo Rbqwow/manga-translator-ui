@@ -106,6 +106,7 @@ class CommonDetector(InfererModule):
                 'estimated_font_size',
                 'estimated_line_count',
                 'detected_direction',
+                'detected_alignment',
                 'sub_textlines',
             ):
                 if hasattr(txtln, attr):

@@ -138,6 +138,11 @@ def _qimage_alpha_to_array(image: QImage) -> np.ndarray:
 def _rasterize_path(path: QPainterPath) -> tuple[np.ndarray, int, int]:
     if path.isEmpty():
         return np.zeros((0, 0), dtype=np.uint8), 0, 0
+    # CFF2 可变字体（如 NotoSansCJK-VF）笔画交叉处轮廓重叠，必须使用非零环绕填充，
+    # 否则在 Qt 离屏/FreeType 路径默认 OddEvenFill 下交叉点会被抵消挖出镂空条纹。
+    if path.fillRule() != Qt.FillRule.WindingFill:
+        path = QPainterPath(path)
+        path.setFillRule(Qt.FillRule.WindingFill)
     rect = path.boundingRect()
     left, top = math.floor(rect.left()), math.floor(rect.top())
     width = max(0, math.ceil(rect.right()) - left)
@@ -206,6 +211,7 @@ def _glyph_raster(
     if cached is not None:
         return cached
     path = spec.raw_font.pathForGlyph(spec.glyph_id)
+    path.setFillRule(Qt.FillRule.WindingFill)
     if shear:
         path = QTransform(1.0, 0.0, float(shear), 1.0, 0.0, 0.0).map(path)
     if rotation:

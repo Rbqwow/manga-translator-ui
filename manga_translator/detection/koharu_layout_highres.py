@@ -2392,8 +2392,8 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         item: _DetItem,
         img_h: int = 0,
         img_w: int = 0,
-    ) -> Tuple[float, str, int, Optional[List[Quadrilateral]], float, Optional[np.ndarray]]:
-        """委托通用排版模块 block_typography 估算字号、方向、行列数、单行子框、倾角与旋转框。"""
+    ) -> Tuple[float, str, int, Optional[List[Quadrilateral]], float, Optional[np.ndarray], Optional[str]]:
+        """委托通用排版模块 block_typography 估算字号、方向、行列数、单行子框、倾角、旋转框与横排对齐方式。"""
         res = analyze_block_typography(
             item.bbox,
             item.mask,
@@ -2413,6 +2413,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
             res.sub_textlines,
             res.tilt_deg,
             res.rotated_pts,
+            res.alignment,
         )
 
     @classmethod
@@ -2422,7 +2423,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         img_h: int = 0,
         img_w: int = 0,
     ) -> Tuple[float, str, int, Optional[List[Quadrilateral]]]:
-        est_f, direction, line_count, sub_quads, _, _ = cls._analyze_typography(item, img_h, img_w)
+        est_f, direction, line_count, sub_quads, _, _, _ = cls._analyze_typography(item, img_h, img_w)
         return est_f, direction, line_count, sub_quads
 
     @classmethod
@@ -3034,7 +3035,7 @@ class KoharuLayoutHighresDetector(OfflineDetector):
         raw_mask = self._compose_union_mask(lettering_items, orig_h, orig_w)
 
         textlines: List[Quadrilateral] = []
-        for it, (est_fs, est_dir, est_lines, sub_quads, _, rot_pts) in zip(lettering_items, typography_results):
+        for it, (est_fs, est_dir, est_lines, sub_quads, _, rot_pts, est_align) in zip(lettering_items, typography_results):
             if rot_pts is not None:
                 pts = rot_pts
             else:
@@ -3053,6 +3054,8 @@ class KoharuLayoutHighresDetector(OfflineDetector):
             quad.direction = est_dir
             quad.assigned_direction = est_dir
             quad.detected_direction = est_dir
+            if est_align in ("left", "center", "right"):
+                quad.detected_alignment = est_align
             quad.det_label = it.label
             quad.is_block_box = True
             textlines.append(quad)

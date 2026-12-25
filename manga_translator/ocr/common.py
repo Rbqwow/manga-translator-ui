@@ -186,13 +186,30 @@ class CommonOCR(InfererModule):
         fg_rgb: Tuple[int, int, int],
         bg_rgb: Tuple[int, int, int],
     ) -> Tuple[Tuple[int, int, int], Tuple[int, int, int]]:
-        """若输入图像裁片本身为纯黑白/灰度区，则将 48px 神经网络回归出的轻微偏色
-        去色归回中性灰（R=G=B），避免在黑白漫上幻觉出黄绿/米褐描边绕过 fg_bg_compare。
+        """若输入图像裁片本身为纯黑白/灰度区：
+        1) 将 48px 神经网络回归出的轻微偏色去色归回中性灰（R=G=B），避免幻觉彩边绕过 fg_bg_compare；
+        2) 结合原裁片极值亮度，将被粗描边/深灰网点洗成中间灰的纯黑/纯白字校准回深黑或亮白，
+           同时保留原图本身无极黑像素的浅灰字。
         """
         if not cls._is_achromatic_region(region):
             return fg_rgb, bg_rgb
         fg_luma = min(max(int(round(0.299 * fg_rgb[0] + 0.587 * fg_rgb[1] + 0.114 * fg_rgb[2])), 0), 255)
         bg_luma = min(max(int(round(0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2])), 0), 255)
+
+        if isinstance(region, np.ndarray) and region.size > 0:
+            if region.ndim == 2:
+                luma_arr = region
+            elif region.ndim == 3 and region.shape[2] == 1:
+                luma_arr = region[:, :, 0]
+            else:
+                rgb = region[:, :, :3].astype(np.float32)
+                luma_arr = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+            p05, p95 = np.percentile(luma_arr, [5, 95])
+            if fg_luma <= 125 and p05 <= 40 and (fg_luma - p05) >= 20:
+                fg_luma = 0 if p05 <= 20 else int(round(float(p05)))
+            elif fg_luma >= 160 and p95 >= 215 and (p95 - fg_luma) >= 15:
+                fg_luma = 255 if p95 >= 235 else int(round(float(p95)))
+
         return (fg_luma, fg_luma, fg_luma), (bg_luma, bg_luma, bg_luma)
 
     async def recognize(self, image: np.ndarray, textlines: List[Quadrilateral], config: OcrConfig, verbose: bool = False, bubble_mask: np.ndarray = None) -> List[Quadrilateral]:
