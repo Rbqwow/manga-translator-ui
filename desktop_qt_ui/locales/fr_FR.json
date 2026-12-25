@@ -1538,5 +1538,11 @@
   "label_save_lossless": "Enregistrement d'image sans perte",
   "label_compression_effort": "Effort de compression",
   "desc_cli_save_lossless": "Activer la compression sans perte pour WebP, AVIF et HEIC/HEIF. En mode sans perte, l'effort de compression contrôle la vitesse d'encodage et la taille du fichier ; la qualité d'enregistrement est ignorée.",
-  "desc_cli_compression_effort": "Effort de compression pour PNG, WebP sans perte, AVIF sans perte et HEIC/HEIF sans perte (0-100, par défaut 100). Des valeurs plus élevées privilégient la compression au détriment de la vitesse ; des valeurs plus faibles encodent plus rapidement."
+  "desc_cli_compression_effort": "Effort de compression pour PNG, WebP sans perte, AVIF sans perte et HEIC/HEIF sans perte (0-100, par défaut 100). Des valeurs plus élevées privilégient la compression au détriment de la vitesse ; des valeurs plus faibles encodent plus rapidement.",
+  "label_skip_failed_after_retries": "Ignorer après épuisement des essais",
+  "label_max_failure_skips": "Limite d'images ignorées après échec",
+  "desc_cli_skip_failed_after_retries": "Ignorer les images concernées après épuisement des essais de requête et du basculement d'API. Un lot échoué compte chaque image affectée. Les autres erreurs suivent Ignorer les erreurs. Une valeur de -1 conserve des essais illimités.",
+  "desc_cli_max_failure_skips": "Arrêter la tâche lorsque ce nombre d'images ignorées après épuisement des essais est atteint (5 par défaut ; 0 pour illimité). S'applique uniquement lorsque l'option est activée et prévaut sur Ignorer les erreurs. Les fichiers existants et autres sauts normaux ne sont pas comptés.",
+  "task_skipped_summary": "{count} fichiers ignorés après épuisement des essais :",
+  "failure_skip_limit_reached": "Tâche arrêtée : la limite de {count} images ignorées après épuisement des essais a été atteinte. Ajustez la limite ou résolvez les erreurs ci-dessous avant de réessayer."
 }
